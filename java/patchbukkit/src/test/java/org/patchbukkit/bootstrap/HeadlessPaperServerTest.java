@@ -1136,4 +1136,22 @@ public class HeadlessPaperServerTest {
         assertTrue(server.getTickCount() > tickBefore, "MinecraftServer.tickCount must advance on heartbeat");
         assertTrue(queueRan.get(), "MinecraftServer.processQueue must drain on heartbeat");
     }
+
+    private static patchbukkit.common.UUID protoUuid(java.util.UUID uuid) {
+        return patchbukkit.common.UUID.newBuilder().setValue(uuid.toString()).build();
+    }
+
+    @Test
+    void bedEnterEventIsNotCancelledByDefault() {
+        java.util.UUID uuid = java.util.UUID.randomUUID();
+        VirtualChannelManager.registerPlayer(uuid.toString(), "BedPlayer", false, 790);
+        var created = org.patchbukkit.events.PatchBukkitEventFactory.createEvent(patchbukkit.events.Event.newBuilder()
+            .setPlayerBedEnter(patchbukkit.events.PlayerBedEnterEvent.newBuilder()
+                .setPlayerUuid(protoUuid(uuid)).setBedPosX(1).setBedPosY(64).setBedPosZ(2).build())
+            .build());
+        var bed = assertInstanceOf(org.bukkit.event.player.PlayerBedEnterEvent.class, created);
+        assertFalse(assertDoesNotThrow(bed::isCancelled), "isCancelled threw NPE with a null BedEnterAction");
+        assertEquals(org.bukkit.event.player.PlayerBedEnterEvent.BedEnterResult.OK, bed.getBedEnterResult());
+        assertEquals(2, bed.getBed().getZ());
+    }
 }
