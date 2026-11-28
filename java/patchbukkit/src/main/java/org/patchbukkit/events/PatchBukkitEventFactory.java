@@ -1050,7 +1050,7 @@ public class PatchBukkitEventFactory {
                 var ev = event.getInventoryClick();
                 Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
                 if (player == null) yield null;
-                org.bukkit.inventory.InventoryView view = player.getOpenInventory();
+                org.bukkit.inventory.InventoryView view = clickView(player, ev.getWindowType());
                 int rawSlot = ev.getRawSlot();
                 org.bukkit.event.inventory.InventoryType.SlotType slotType;
                 try {
@@ -1981,6 +1981,28 @@ public class PatchBukkitEventFactory {
      * and see an AnvilInventory in InventoryCloseEvent). The slots are filled directly: going through setItem would
      * run Paper's own createResult and fire a second PrepareAnvilEvent.
      */
+    /**
+     * View for a click. Pumpkin opens chests, furnaces etc. itself, so Paper still holds the player's own
+     * 46-slot view and raw slots of a bigger screen threw IndexOutOfBounds in getCurrentItem/getClickedInventory.
+     * Builds a Paper view of the screen Pumpkin has open instead (never opened, no packet). shortcut: its top
+     * inventory is empty (the items live in Pumpkin); sync it from Pumpkin when a plugin needs the contents.
+     */
+    public static org.bukkit.inventory.InventoryView clickView(Player player, String windowType) {
+        org.bukkit.inventory.InventoryView view = player.getOpenInventory();
+        if (windowType.isEmpty() || view.getTopInventory().getType() != org.bukkit.event.inventory.InventoryType.CRAFTING) {
+            return view; // the player's own inventory, or a view a plugin opened through Paper
+        }
+        // Pumpkin's WindowType Debug name -> menu key: Generic9x6 -> generic_9x6, BlastFurnace -> blast_furnace
+        String key = windowType.replaceAll("(?<=[a-z]{2})(?=[A-Z0-9])", "_").toLowerCase(java.util.Locale.ROOT);
+        try {
+            org.bukkit.inventory.MenuType menu = org.bukkit.Registry.MENU.get(org.bukkit.NamespacedKey.minecraft(key));
+            return menu == null ? view : menu.typed().create(player);
+        } catch (Throwable t) {
+            LOGGER.log(java.util.logging.Level.FINE, "No Paper view for Pumpkin window " + windowType, t);
+            return view;
+        }
+    }
+
     private static org.bukkit.event.inventory.PrepareAnvilEvent prepareAnvil(
             Player player, patchbukkit.events.PrepareAnvilEvent ev) {
         var handle = ((org.bukkit.craftbukkit.entity.CraftPlayer) player).getHandle();

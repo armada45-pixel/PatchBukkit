@@ -2008,6 +2008,10 @@ impl_cancellable_event!(
                 .map(|i| i32::from(i.item_count))
                 .unwrap_or(0),
             hotbar_button: self.hotbar_button,
+            window_type: self
+                .window_type
+                .map(|w| format!("{w:?}"))
+                .unwrap_or_default(),
         }),
         Some(self.player.clone())
     )

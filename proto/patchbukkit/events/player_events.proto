@@ -67,6 +67,7 @@ message InventoryClickEvent {
   string cursor_name = 7;
   int32 cursor_count = 8;
   int32 hotbar_button = 9;
+  string window_type = 10; // Pumpkin WindowType Debug name (e.g. "Generic9x6"); empty for the player's own inventory
 }
 
 message PlayerItemHeldEvent {

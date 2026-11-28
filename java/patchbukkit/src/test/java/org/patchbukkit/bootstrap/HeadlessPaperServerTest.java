@@ -933,6 +933,10 @@ public class HeadlessPaperServerTest {
         assertTrue(ServerBridge.loggedLevelDir, "OnGetLevelDirectoryAdvice did not run");
     }
 
+    private static patchbukkit.common.UUID protoUuid(java.util.UUID uuid) {
+        return patchbukkit.common.UUID.newBuilder().setValue(uuid.toString()).build();
+    }
+
     @Test
     void containerBlocksHaveBlockEntities() {
         // Paper chunks are empty here: CraftBlock.getState on a chest threw "Block entity is null" (WorldGuard)
@@ -952,8 +956,31 @@ public class HeadlessPaperServerTest {
         assertNull(WorldBridge.blockEntityFor(level, pos, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()));
     }
 
-    private static patchbukkit.common.UUID protoUuid(java.util.UUID uuid) {
-        return patchbukkit.common.UUID.newBuilder().setValue(uuid.toString()).build();
+    @Test
+    void clickInPumpkinChestUsesViewOfThatSize() {
+        java.util.UUID uuid = java.util.UUID.randomUUID();
+        VirtualChannelManager.registerPlayer(uuid.toString(), "ChestClickPlayer", false, 789);
+        // Raw slot 54 of a double chest = first main-inventory slot; Paper still had the 46-slot player view
+        var created = org.patchbukkit.events.PatchBukkitEventFactory.createEvent(patchbukkit.events.Event.newBuilder()
+            .setInventoryClick(patchbukkit.events.InventoryClickEvent.newBuilder()
+                .setPlayerUuid(protoUuid(uuid)).setClickType("Left").setSlot(54).setRawSlot(54)
+                .setWindowType("Generic9x6").build())
+            .build());
+        var click = assertInstanceOf(org.bukkit.event.inventory.InventoryClickEvent.class, created);
+        assertEquals(54, click.getView().getTopInventory().getSize());
+        assertDoesNotThrow(click::getCurrentItem);
+        assertSame(click.getView().getBottomInventory(), assertDoesNotThrow(click::getClickedInventory));
+        assertEquals(org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, click.getSlotType());
+
+        org.bukkit.entity.Player player = Bukkit.getPlayer(uuid);
+        for (String windowType : java.util.List.of("Generic9x1", "Generic9x6", "Generic3x3", "Crafter3x3", "Anvil",
+            "Beacon", "BlastFurnace", "BrewingStand", "Crafting", "Enchantment", "Furnace", "Grindstone", "Hopper",
+            "Lectern", "Loom", "Merchant", "ShulkerBox", "Smithing", "Smoker", "CartographyTable", "Stonecutter")) {
+            var view = org.patchbukkit.events.PatchBukkitEventFactory.clickView(player, windowType);
+            assertNotEquals(org.bukkit.event.inventory.InventoryType.CRAFTING, view.getTopInventory().getType(), windowType);
+        }
+        assertSame(player.getOpenInventory().getType(),
+            org.patchbukkit.events.PatchBukkitEventFactory.clickView(player, "").getType(), "own inventory");
     }
 
     @Test
