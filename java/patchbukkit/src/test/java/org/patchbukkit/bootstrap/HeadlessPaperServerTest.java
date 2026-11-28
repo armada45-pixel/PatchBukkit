@@ -932,4 +932,23 @@ public class HeadlessPaperServerTest {
         Bukkit.getServer().getLevelDirectory();
         assertTrue(ServerBridge.loggedLevelDir, "OnGetLevelDirectoryAdvice did not run");
     }
+
+    @Test
+    void containerBlocksHaveBlockEntities() {
+        // Paper chunks are empty here: CraftBlock.getState on a chest threw "Block entity is null" (WorldGuard)
+        net.minecraft.server.level.ServerLevel level = server.getLevel(net.minecraft.world.level.Level.OVERWORLD);
+        var pos = new net.minecraft.core.BlockPos(3, 64, 3);
+        assertNull(level.getBlockEntity(pos), "air has no block entity");
+        for (var block : java.util.List.of(
+            net.minecraft.world.level.block.Blocks.CHEST, net.minecraft.world.level.block.Blocks.FURNACE,
+            net.minecraft.world.level.block.Blocks.SMOKER, net.minecraft.world.level.block.Blocks.BLAST_FURNACE,
+            net.minecraft.world.level.block.Blocks.ENDER_CHEST)) {
+            var state = block.defaultBlockState();
+            var be = WorldBridge.blockEntityFor(level, pos, state);
+            assertNotNull(be, block + " block entity");
+            var bukkitState = assertDoesNotThrow(() -> org.bukkit.craftbukkit.block.CraftBlockStates.getBlockState(level.getWorld(), pos, state, be));
+            assertInstanceOf(org.bukkit.block.TileState.class, bukkitState, block + " state");
+        }
+        assertNull(WorldBridge.blockEntityFor(level, pos, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()));
+    }
 }

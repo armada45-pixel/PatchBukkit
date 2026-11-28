@@ -121,6 +121,8 @@ public final class WorldBridge {
                 .intercept(MethodDelegation.to(LevelInterceptor.class))
                 .method(ElementMatchers.named("getFluidState").and(ElementMatchers.takesArguments(BlockPos.class)))
                 .intercept(MethodDelegation.to(LevelInterceptor.class))
+                .method(ElementMatchers.named("getBlockEntity").and(ElementMatchers.takesArguments(BlockPos.class)))
+                .intercept(MethodDelegation.to(LevelInterceptor.class))
                 .method(ElementMatchers.named("getCraftServer").and(ElementMatchers.takesNoArguments()))
                 .intercept(MethodDelegation.to(LevelInterceptor.class))
                 .make()
@@ -363,6 +365,25 @@ public final class WorldBridge {
         }
     }
 
+    /**
+     * Paper's chunks here are empty, so a chest or furnace had no block entity and CraftBlock.getState threw
+     * "Block entity is null, asynchronous access?" (WorldGuard, interact/bed events). Returns a fresh block entity of
+     * the right type for the block Pumpkin has there.
+     * shortcut: it is empty (no items, no custom name); sync the contents from Pumpkin when a plugin needs them.
+     */
+    public static net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(Level level, BlockPos pos) {
+        var captured = level.capturedBlockEntities.isEmpty() ? null : level.capturedBlockEntities.get(pos);
+        if (captured != null) return captured;
+        return blockEntityFor(level, pos, getBlockState(level, pos));
+    }
+
+    static net.minecraft.world.level.block.entity.BlockEntity blockEntityFor(Level level, BlockPos pos, BlockState state) {
+        if (state == null || !(state.getBlock() instanceof net.minecraft.world.level.block.EntityBlock entityBlock)) return null;
+        var blockEntity = entityBlock.newBlockEntity(pos.immutable(), state);
+        if (blockEntity != null) blockEntity.setLevel(level);
+        return blockEntity;
+    }
+
     public static BlockState getBlockState(Level level, BlockPos pos) {
         if (level == null || pos == null) {
             return Blocks.AIR.defaultBlockState();
@@ -509,6 +530,14 @@ public final class WorldBridge {
         ) {
             BlockState state = WorldBridge.getBlockState(level, pos);
             return state != null ? state.getFluidState() : Fluids.EMPTY.defaultFluidState();
+        }
+
+        @RuntimeType
+        public static net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(
+            @This Level level,
+            @Argument(0) BlockPos pos
+        ) {
+            return WorldBridge.getBlockEntity(level, pos);
         }
 
         @RuntimeType
