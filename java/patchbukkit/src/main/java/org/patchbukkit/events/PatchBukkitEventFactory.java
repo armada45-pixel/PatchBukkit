@@ -1129,7 +1129,17 @@ public class PatchBukkitEventFactory {
             }
             case PLAYER_BED_ENTER -> {
                 var ev = event.getPlayerBedEnter();
-                yield createGenericBukkitEvent("org.bukkit.event.player.PlayerBedEnterEvent", ev);
+                Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
+                if (player == null) yield null;
+                // Pumpkin fires this when it lets the player sleep. Built by hand: the generic builder left
+                // enterAction null and isCancelled() threw NPE.
+                var allowed = io.papermc.paper.block.bed.BedRuleResult.ALLOWED;
+                yield new org.bukkit.event.player.PlayerBedEnterEvent(
+                    player,
+                    player.getWorld().getBlockAt(ev.getBedPosX(), ev.getBedPosY(), ev.getBedPosZ()),
+                    org.bukkit.event.player.PlayerBedEnterEvent.BedEnterResult.OK,
+                    new io.papermc.paper.block.bed.BedEnterActionImpl(allowed, allowed, null, null)
+                );
             }
             case PLAYER_BED_LEAVE -> {
                 var ev = event.getPlayerBedLeave();
