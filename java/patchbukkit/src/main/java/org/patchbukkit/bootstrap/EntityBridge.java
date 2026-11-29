@@ -71,6 +71,11 @@ public final class EntityBridge {
     private static final Set<UUID> MIRRORED_FROM_PUMPKIN = ConcurrentHashMap.newKeySet();
     /** Paper copies of Pumpkin entities and the tick each was made: Pumpkin removes entities without telling Paper. */
     private static final java.util.Map<UUID, Integer> PUMPKIN_MIRRORS = new ConcurrentHashMap<>();
+    /** Hash of the persistent data last sent to Pumpkin, per entity: unchanged data is not sent again. */
+    private static final java.util.Map<UUID, Integer> PUSHED_PDC = new ConcurrentHashMap<>();
+    /** Tick until which sweepMirrors must not copy an entity: Paper removed it (a plugin merged it away, Pumpkin's
+     *  removal may lag) or the copy could not be made (no retry every second). */
+    private static final java.util.Map<UUID, Integer> NO_MIRROR_UNTIL = new ConcurrentHashMap<>();
 
     private EntityBridge() {}
 
@@ -89,6 +94,20 @@ public final class EntityBridge {
                 .visit(Advice.to(OnAddEntityAdvice.class).on(ElementMatchers.named("addEntity").and(ElementMatchers.takesArguments(Entity.class, boolean.class, boolean.class))))
                 .make()
                 .load(EntityLookup.class.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
+
+            // Area lookups (getNearbyEntities: StackMob merging, CarryOn, mob AI) skip entity chunks below FULL, and
+            // headless Paper never loads a chunk, so they found nothing. Every entity already counts as TICKING above.
+            try {
+                Class<?> slices = Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices");
+                byteBuddy
+                    .redefine(slices)
+                    .visit(Advice.to(SlicesCreatedAdvice.class).on(ElementMatchers.isConstructor()))
+                    .visit(Advice.to(SlicesStatusAdvice.class).on(ElementMatchers.named("updateStatus")))
+                    .make()
+                    .load(slices.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
+            } catch (Throwable t) {
+                LOGGER.log(Level.WARNING, "[PatchBukkit] Failed to hook ChunkEntitySlices: area entity lookups find nothing", t);
+            }
 
             // 2. Intercept ServerLevel$EntityCallbacks for tracking start/end
             try {
@@ -141,6 +160,9 @@ public final class EntityBridge {
                     .visit(Advice.to(OnGetEntityIdAdvice.class).on(
                         ElementMatchers.named("getEntityId").and(ElementMatchers.takesNoArguments())
                     ))
+                    .visit(Advice.to(OnSetPersistentAdvice.class).on(
+                        ElementMatchers.named("setPersistent").and(ElementMatchers.takesArguments(boolean.class))
+                    ))
                     .visit(Advice.to(OnSetCustomNameAdvice.class).on(
                         ElementMatchers.named("setCustomName").and(ElementMatchers.takesArguments(String.class))
                             .or(ElementMatchers.named("customName").and(ElementMatchers.takesArguments(1)))
@@ -150,6 +172,20 @@ public final class EntityBridge {
                     .load(CraftEntity.class.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
             } catch (Throwable t) {
                 LOGGER.log(Level.WARNING, "[PatchBukkit] Failed to hook CraftEntity mutations", t);
+            }
+
+            // Text displays a plugin spawns (StackMob's "Cow (5)" tag): Pumpkin's copy has no text until it is pushed.
+            try {
+                byteBuddy
+                    .redefine(org.bukkit.craftbukkit.entity.CraftTextDisplay.class)
+                    .visit(Advice.to(OnSetDisplayTextAdvice.class).on(
+                        ElementMatchers.named("text").and(ElementMatchers.takesArguments(1))
+                            .or(ElementMatchers.named("setText").and(ElementMatchers.takesArguments(String.class)))
+                    ))
+                    .make()
+                    .load(CraftEntity.class.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
+            } catch (Throwable t) {
+                LOGGER.log(Level.WARNING, "[PatchBukkit] Failed to hook CraftTextDisplay text", t);
             }
 
             // 4. Intercept CraftLivingEntity health & damage for non-player living entities
@@ -194,7 +230,7 @@ public final class EntityBridge {
                     if (entityUuid == null || level.getEntity(entityUuid) != null) continue;
 
                     addMirror(level, entityUuid, proto.getEntityId(), proto.getEntityType(), proto.getX(), proto.getY(),
-                        proto.getZ(), proto.getYaw(), proto.getPitch(), proto.getCustomName());
+                        proto.getZ(), proto.getYaw(), proto.getPitch(), proto.getCustomName(), proto.getBukkitValues());
                 }
             }
         } catch (Throwable t) {
@@ -205,7 +241,7 @@ public final class EntityBridge {
 
     /** Adds Paper's copy of a Pumpkin entity (no echo back to Pumpkin); null if the type cannot be made. */
     private static Entity addMirror(ServerLevel level, UUID entityUuid, int entityId, String type, double x, double y, double z,
-                                    float yaw, float pitch, String customName) {
+                                    float yaw, float pitch, String customName, com.google.protobuf.ByteString bukkitValues) {
         String typeStr = type.toLowerCase(Locale.ROOT);
         Identifier key = typeStr.contains(":") ? Identifier.parse(typeStr) : Identifier.fromNamespaceAndPath("minecraft", typeStr);
         net.minecraft.world.entity.EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getValue(key);
@@ -226,6 +262,8 @@ public final class EntityBridge {
                 net.kyori.adventure.text.Component.text(customName)
             ));
         }
+        // before the add: Paper fires EntityAddToWorldEvent in it, where StackMob registers mobs that carry a stack size
+        if (bukkitValues != null) loadBukkitValues(entity, bukkitValues);
         MIRRORED_FROM_PUMPKIN.add(entityUuid);
         if (!level.addWithUUID(entity)) {
             MIRRORED_FROM_PUMPKIN.remove(entityUuid);
@@ -236,13 +274,18 @@ public final class EntityBridge {
     }
 
     /**
-     * Every 30 s: discards the Paper copies whose Pumpkin entity is gone (died, despawned, unloaded), so the Paper
-     * level does not grow forever and plugins (StackMob) do not merge into ghosts. Copies younger than 5 s are kept:
-     * one made in CreatureSpawnEvent is in Pumpkin only once the event has returned.
+     * Every second: copies entities Pumpkin loaded since (with their persistent data), sends changed persistent data
+     * back, and moves the Paper copies of Pumpkin entities to where Pumpkin has them, firing EntityMoveEvent. Paper
+     * only moved a copy when a plugin asked for its location, and even then not its bounding box, so area lookups
+     * (getNearbyEntities: StackMob merging) saw mobs where they spawned. Every 30 s: discards the copies whose Pumpkin entity is gone (died,
+     * despawned, unloaded), so the Paper level does not grow forever and plugins do not merge into ghosts. Copies younger
+     * than 5 s are kept: one made in CreatureSpawnEvent is in Pumpkin only once the event has returned.
      */
     public static void sweepMirrors(Iterable<ServerLevel> levels) {
         int now = net.minecraft.server.MinecraftServer.currentTick;
-        if (now % 600 != 0 || PUMPKIN_MIRRORS.isEmpty()) return;
+        if (now % 20 != 0) return;
+        boolean sweep = now % 600 == 0;
+        boolean moveListened = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0;
         try {
             for (ServerLevel level : levels) {
                 if (level.getWorld() == null) continue;
@@ -250,7 +293,40 @@ public final class EntityBridge {
                     .setWorldUuid(BridgeUtils.convertUuid(level.getWorld().getUID())).build());
                 if (res == null) continue; // no Pumpkin world for this level: keep its copies
                 Set<UUID> alive = new java.util.HashSet<>();
-                for (EntitySummaryProto p : res.getEntitiesList()) alive.add(BridgeUtils.convertUuid(p.getUuid()));
+                for (EntitySummaryProto p : res.getEntitiesList()) {
+                    UUID uuid = BridgeUtils.convertUuid(p.getUuid());
+                    alive.add(uuid);
+                    if (p.getIsPlayer()) continue;
+                    Entity copy = level.getEntity(uuid);
+                    if (copy == null) {
+                        // loaded from disk after the start (syncEntitiesFromPumpkin ran before any chunk had entities):
+                        // without a copy plugins never see it, and StackMob stacks came back as single mobs.
+                        // Not items or orbs: the summary has no stack or value, and an empty copy would reach plugins.
+                        String type = p.getEntityType().toLowerCase(Locale.ROOT).replace("minecraft:", "");
+                        if (type.equals("item") || type.equals("experience_orb") || NO_MIRROR_UNTIL.getOrDefault(uuid, 0) > now) continue;
+                        if (addMirror(level, uuid, p.getEntityId(), p.getEntityType(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
+                                p.getPitch(), p.getCustomName(), p.getBukkitValues()) == null) {
+                            NO_MIRROR_UNTIL.put(uuid, now + 600);
+                        }
+                        continue;
+                    }
+                    pushBukkitValues(copy);
+                    if (!PUMPKIN_MIRRORS.containsKey(uuid) || copy.moonrise$isUpdatingSectionStatus()) continue;
+                    double ox = copy.getX(), oy = copy.getY(), oz = copy.getZ();
+                    float oyaw = copy.getYRot(), opitch = copy.getXRot();
+                    copy.setPos(p.getX(), p.getY(), p.getZ());
+                    copy.setYRot(p.getYaw());
+                    copy.setXRot(p.getPitch());
+                    // Paper fires this from the mob's own tick, which Pumpkin runs: StackMob moves its stack tag on it.
+                    // shortcut: once a second and not cancellable (Pumpkin owns the movement); fire per move if a plugin needs that.
+                    if ((ox != p.getX() || oy != p.getY() || oz != p.getZ()) && moveListened
+                        && copy.getBukkitEntity() instanceof org.bukkit.entity.LivingEntity living) {
+                        org.bukkit.World w = level.getWorld();
+                        new io.papermc.paper.event.entity.EntityMoveEvent(living, new Location(w, ox, oy, oz, oyaw, opitch),
+                            new Location(w, p.getX(), p.getY(), p.getZ(), p.getYaw(), p.getPitch())).callEvent();
+                    }
+                }
+                if (!sweep) continue;
                 for (var e : PUMPKIN_MIRRORS.entrySet()) {
                     if (now - e.getValue() < 100 || alive.contains(e.getKey())) continue;
                     Entity copy = level.getEntity(e.getKey());
@@ -260,9 +336,54 @@ public final class EntityBridge {
                 }
             }
             // copies Paper removed by a path that skipped handleEntityRemoved
-            PUMPKIN_MIRRORS.entrySet().removeIf(e -> now - e.getValue() >= 100 && org.bukkit.Bukkit.getEntity(e.getKey()) == null);
+            if (sweep) PUMPKIN_MIRRORS.entrySet().removeIf(e -> now - e.getValue() >= 100 && org.bukkit.Bukkit.getEntity(e.getKey()) == null);
+            if (sweep) PUSHED_PDC.keySet().removeIf(u -> org.bukkit.Bukkit.getEntity(u) == null);
+            if (sweep) NO_MIRROR_UNTIL.values().removeIf(until -> until <= now);
         } catch (Throwable t) {
-            LOGGER.log(Level.WARNING, "[PatchBukkit] Sweeping Paper copies of removed Pumpkin entities failed", t);
+            LOGGER.log(Level.WARNING, "[PatchBukkit] Syncing Paper copies of Pumpkin entities failed", t);
+        }
+    }
+
+    /**
+     * Sends the entity's persistent data (PDC) to Pumpkin when it changed, so it is saved with the entity: Paper's copy
+     * is never saved, and StackMob stacks came back as single mobs after a restart.
+     * shortcut: checked once a second from sweepMirrors, so a change in the last second before a stop is lost.
+     */
+    static void pushBukkitValues(Entity entity) {
+        try {
+            var pdc = ((CraftEntity) entity.getBukkitEntity()).getPersistentDataContainer();
+            UUID uuid = entity.getUUID();
+            Integer last = PUSHED_PDC.get(uuid);
+            if (pdc.isEmpty() && last == null) return;
+            net.minecraft.nbt.CompoundTag tag = pdc.toTagCompound();
+            int hash = tag.hashCode();
+            if (last != null && last == hash) return;
+            byte[] nbt = new byte[0];
+            if (!tag.isEmpty()) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                net.minecraft.nbt.NbtIo.write(tag, new java.io.DataOutputStream(out));
+                nbt = out.toByteArray();
+            }
+            NativeBridgeFfi.setEntityBukkitValues(patchbukkit.entity.SetEntityBukkitValuesRequest.newBuilder()
+                .setUuid(BridgeUtils.convertUuid(uuid))
+                .setNbt(com.google.protobuf.ByteString.copyFrom(nbt))
+                .build());
+            PUSHED_PDC.put(uuid, hash);
+        } catch (Throwable t) {
+            LOGGER.log(Level.WARNING, "[PatchBukkit] Could not save the persistent data of " + entity.getType() + " " + entity.getUUID(), t);
+        }
+    }
+
+    /** Puts the persistent data Pumpkin saved with an entity onto its new Paper copy. */
+    static void loadBukkitValues(Entity copy, com.google.protobuf.ByteString nbt) {
+        if (nbt.isEmpty()) return;
+        try {
+            net.minecraft.nbt.CompoundTag tag = net.minecraft.nbt.NbtIo.read(new java.io.DataInputStream(nbt.newInput()));
+            var pdc = ((CraftEntity) copy.getBukkitEntity()).getPersistentDataContainer();
+            pdc.putAll(tag);
+            PUSHED_PDC.put(copy.getUUID(), pdc.toTagCompound().hashCode());
+        } catch (Throwable t) {
+            LOGGER.log(Level.WARNING, "[PatchBukkit] Could not read the persistent data of " + copy.getType() + " " + copy.getUUID(), t);
         }
     }
 
@@ -272,9 +393,13 @@ public final class EntityBridge {
         if (worldUuid == null || entityUuid == null) return null;
         org.bukkit.entity.Entity known = org.bukkit.Bukkit.getEntity(entityUuid);
         if (known != null) return known;
-        if (!(org.bukkit.Bukkit.getWorld(worldUuid) instanceof org.bukkit.craftbukkit.CraftWorld world)) return null;
+        if (!(org.bukkit.Bukkit.getWorld(worldUuid) instanceof org.bukkit.craftbukkit.CraftWorld world)) {
+            LOGGER.warning("[PatchBukkit] No Paper world for Pumpkin world " + worldUuid + ": cannot mirror spawning " + type);
+            return null;
+        }
         try {
-            Entity entity = addMirror(world.getHandle(), entityUuid, entityId, type, x, y, z, 0f, 0f, "");
+            Entity entity = addMirror(world.getHandle(), entityUuid, entityId, type, x, y, z, 0f, 0f, "", null);
+            if (entity == null) LOGGER.warning("[PatchBukkit] Paper refused the copy of spawning " + type + " " + entityUuid + " (id " + entityId + ")");
             return entity == null ? null : entity.getBukkitEntity();
         } catch (Throwable t) {
             LOGGER.log(Level.WARNING, "[PatchBukkit] Could not mirror spawning " + type + " " + entityUuid, t);
@@ -360,12 +485,31 @@ public final class EntityBridge {
                 reqBuilder.setExperience(expOrb.getValue());
             }
             SpawnWorldEntityResponse resp = NativeBridgeFfi.spawnWorldEntity(reqBuilder.build());
-            if (resp == null) return false;
+            if (resp == null) {
+                LOGGER.warning("[PatchBukkit] Pumpkin did not spawn " + typeName + " " + entity.getUUID() + ": it exists only on Paper");
+                return false;
+            }
             if (resp.getEntityId() != 0) changeId(entity, resp.getEntityId());
             return true;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            // was swallowed: the entity then lived only on Paper, invisible to players
+            LOGGER.log(Level.WARNING, "[PatchBukkit] Could not spawn " + entity.getType() + " " + entity.getUUID() + " in Pumpkin", t);
             return false;
         }
+    }
+
+    /** Flags for {@link NativeFastPathFfi#mirrorEntityState}: invisible, no gravity, silent, not persistent. */
+    static int stateFlags(Entity entity) {
+        return (entity.isInvisible() ? 1 : 0) | (entity.isNoGravity() ? 2 : 0) | (entity.isSilent() ? 4 : 0) | (entity.persist ? 0 : 8);
+    }
+
+    /** StackMob's tags are non-persistent: Pumpkin saved them anyway and they came back, orphaned, after a restart. */
+    public static void pushPersistenceToPumpkin(CraftEntity craftEntity) {
+        try {
+            Entity entity = craftEntity.getHandle();
+            if (entity instanceof ServerPlayer) return;
+            NativeFastPathFfi.mirrorEntityState(entity.getUUID(), stateFlags(entity), null, false);
+        } catch (Throwable ignored) {}
     }
 
     public static void handleEntityAdded(Entity entity) {
@@ -373,8 +517,8 @@ public final class EntityBridge {
         UUID uuid = entity.getUUID();
         if (MIRRORED_FROM_PUMPKIN.remove(uuid)) return;
         try {
-            // shortcut: flags are copied once at spawn; a plugin changing them later is not mirrored yet.
-            int flags = (entity.isInvisible() ? 1 : 0) | (entity.isNoGravity() ? 2 : 0) | (entity.isSilent() ? 4 : 0);
+            // shortcut: flags are copied at spawn (and persistence on setPersistent); other later changes are not mirrored.
+            int flags = stateFlags(entity);
             // Tracking can end and start again (onTrackingEnd removed the Pumpkin copy): spawn it again then.
             if (!NativeFastPathFfi.mirrorEntityState(uuid, flags, null, false)) {
                 if (!mirrorNewEntity(entity)) return;
@@ -391,6 +535,7 @@ public final class EntityBridge {
         if (entity == null || entity instanceof ServerPlayer) return;
         MIRRORED_FROM_PUMPKIN.remove(entity.getUUID());
         PUMPKIN_MIRRORS.remove(entity.getUUID());
+        NO_MIRROR_UNTIL.put(entity.getUUID(), net.minecraft.server.MinecraftServer.currentTick + 100);
         try {
             NativeBridgeFfi.removeEntity(BridgeUtils.convertUuid(entity.getUUID()));
         } catch (Throwable ignored) {}
@@ -459,7 +604,7 @@ public final class EntityBridge {
                 patchbukkit.common.UUID protoUuid = BridgeUtils.convertUuid(handle.getUUID());
                 patchbukkit.common.Location loc = NativeBridgeFfi.getLocation(protoUuid);
                 if (loc != null && loc.hasPosition()) {
-                    handle.setPosRaw(loc.getPosition().getX(), loc.getPosition().getY(), loc.getPosition().getZ());
+                    handle.setPos(loc.getPosition().getX(), loc.getPosition().getY(), loc.getPosition().getZ());
                     handle.setYRot(loc.getYaw());
                     handle.setXRot(loc.getPitch());
                 }
@@ -513,6 +658,26 @@ public final class EntityBridge {
                     .setVisible(handle.isCustomNameVisible())
                     .build()
             );
+        } catch (Throwable ignored) {}
+    }
+
+    /** Text, billboard and view range of a text display, read from Paper's entity, to Pumpkin's copy. */
+    public static void pushDisplayTextToPumpkin(org.bukkit.craftbukkit.entity.CraftTextDisplay display) {
+        if (display == null || !NativeFastPathFfi.isInitialized()) return;
+        net.minecraft.world.entity.Display.TextDisplay handle = display.getHandle();
+        if (handle == null) return;
+        try {
+            // shortcut: billboard and view range go along with the text only (StackMob sets them first); a plugin
+            // changing them later without new text is not mirrored yet.
+            float range = handle.getViewRange();
+            NativeBridgeFfi.setDisplayText(patchbukkit.entity.SetDisplayTextRequest.newBuilder()
+                .setUuid(BridgeUtils.convertUuid(handle.getUUID()))
+                .setTextJson(net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
+                    .serialize(io.papermc.paper.adventure.PaperAdventure.asAdventure(handle.getText())))
+                .setBillboard(handle.getBillboardConstraints().ordinal())
+                // StackMob divides by a tracking range Paper may not have (0): keep Pumpkin's default then
+                .setViewRange(Float.isFinite(range) && range > 0 ? range : 0)
+                .build());
         } catch (Throwable ignored) {}
     }
 
@@ -570,6 +735,20 @@ public final class EntityBridge {
         }
     }
 
+    public static final class SlicesCreatedAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.FieldValue(value = "status", readOnly = false) net.minecraft.server.level.FullChunkStatus status) {
+            status = net.minecraft.server.level.FullChunkStatus.ENTITY_TICKING;
+        }
+    }
+
+    public static final class SlicesStatusAdvice {
+        @Advice.OnMethodEnter
+        public static void onEnter(@Advice.Argument(value = 0, readOnly = false) net.minecraft.server.level.FullChunkStatus status) {
+            status = net.minecraft.server.level.FullChunkStatus.ENTITY_TICKING;
+        }
+    }
+
     public static final class OnAddEntityAdvice {
         @Advice.OnMethodEnter
         public static boolean onEnter(@Advice.Argument(0) Entity entity,
@@ -623,7 +802,7 @@ public final class EntityBridge {
 
     /** Mounts or dismounts on the Pumpkin side; a vehicle Pumpkin does not know yet is handled when it spawns. */
     public static void mirrorRiding(Entity vehicle, Entity passenger, boolean mount) {
-        if (vehicle == null || passenger == null || vehicle instanceof ServerPlayer) return;
+        if (vehicle == null || passenger == null) return;
         try {
             NativeFastPathFfi.mirrorEntityState(vehicle.getUUID(), -1, passenger.getUUID(), mount);
         } catch (Throwable ignored) {}
@@ -731,6 +910,20 @@ public final class EntityBridge {
         @Advice.OnMethodExit
         public static void onExit(@Advice.This CraftEntity craftEntity) {
             EntityBridge.pushCustomNameToPumpkin(craftEntity);
+        }
+    }
+
+    public static final class OnSetPersistentAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.This CraftEntity craftEntity) {
+            EntityBridge.pushPersistenceToPumpkin(craftEntity);
+        }
+    }
+
+    public static final class OnSetDisplayTextAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.This org.bukkit.craftbukkit.entity.CraftTextDisplay display) {
+            EntityBridge.pushDisplayTextToPumpkin(display);
         }
     }
 

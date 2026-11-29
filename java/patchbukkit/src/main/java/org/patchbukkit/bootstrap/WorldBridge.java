@@ -163,6 +163,18 @@ public final class WorldBridge {
                 .make()
                 .load(EmptyLevelChunk.class.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
 
+            // Pumpkin ticks the blocks; Paper's chunks are always empty, so its LevelTicks dropped every scheduled tick
+            // with an ERROR "Trying to schedule tick in not loaded position" (leaves placed by /fill: 300 lines).
+            try {
+                byteBuddy
+                    .redefine(net.minecraft.world.ticks.LevelTicks.class)
+                    .visit(Advice.to(SkipScheduleTickAdvice.class).on(ElementMatchers.named("schedule").and(ElementMatchers.takesArguments(1))))
+                    .make()
+                    .load(net.minecraft.world.ticks.LevelTicks.class.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
+            } catch (Throwable t) {
+                LOGGER.log(java.util.logging.Level.WARNING, "[PatchBukkit] Failed to hook LevelTicks in WorldBridge", t);
+            }
+
             // Intercept CraftWorld metadata and lifecycle mutations (time, weather, spawn, difficulty, save, force-loaded chunks)
             try {
                 byteBuddy
@@ -492,6 +504,13 @@ public final class WorldBridge {
     private static LevelChunk newChunk(ServerLevel level, int x, int z) {
         Holder<Biome> voidBiome = level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.THE_VOID);
         return new EmptyLevelChunk(level, new ChunkPos(x, z), voidBiome);
+    }
+
+    public static final class SkipScheduleTickAdvice {
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
+        public static boolean onEnter() {
+            return true;
+        }
     }
 
     public static final class LevelInterceptor {

@@ -39,6 +39,25 @@ message SetEntityPoseRequest {
   string pose = 2;
 }
 
+// A plugin's persistent data on an entity (Bukkit PDC, StackMob's stack size), kept in Pumpkin's custom data so
+// it is saved with the entity.
+message SetEntityBukkitValuesRequest {
+  patchbukkit.common.UUID uuid = 1;
+  // NBT compound (Java format, named root); empty clears it
+  bytes nbt = 2;
+}
+
+// Text a plugin set on a text display (StackMob's "Cow (5)" tag), sent to Pumpkin's display of the same UUID.
+message SetDisplayTextRequest {
+  patchbukkit.common.UUID uuid = 1;
+  // JSON text component
+  string text_json = 2;
+  // Display.Billboard ordinal: FIXED, VERTICAL, HORIZONTAL, CENTER
+  int32 billboard = 3;
+  // 0 keeps Pumpkin's view range
+  float view_range = 4;
+}
+
 // A name a plugin set on a mirrored entity (StackMob's "5x Zombie"), sent to Pumpkin so players see it.
 message SetEntityCustomNameRequest {
   patchbukkit.common.UUID uuid = 1;

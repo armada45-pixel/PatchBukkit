@@ -453,6 +453,7 @@ pub fn ffi_native_bridge_get_world_entities_impl(
             is_player: true,
             custom_name: p.gameprofile.name.clone(),
             entity_id: p.living_entity.entity.entity_id,
+            bukkit_values: Vec::new(),
         });
     }
 
@@ -473,6 +474,7 @@ pub fn ffi_native_bridge_get_world_entities_impl(
             is_player: false,
             custom_name: String::new(),
             entity_id: base.entity_id,
+            bukkit_values: super::entity::bukkit_values_of(base),
         });
     }
 

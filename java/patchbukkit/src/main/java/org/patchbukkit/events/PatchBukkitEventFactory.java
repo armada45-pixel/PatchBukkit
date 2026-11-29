@@ -241,6 +241,12 @@ public class PatchBukkitEventFactory {
         if (mat == null || mat.isAir() || !mat.isItem()) return null;
         if (!(getEntity(ev.getEntityId()) instanceof org.bukkit.entity.LivingEntity picker)) return null;
         var level = ((org.bukkit.craftbukkit.CraftWorld) picker.getWorld()).getHandle();
+        // Paper's copy of the item when there is one: it carries the plugins' data. zItemStacker keeps the stack size in
+        // the item's PDC; a fresh entity had none, so a "x8" stack gave 1 and the copy stayed, swallowing later drops.
+        if (ev.hasItemUuid() && level.getEntity(org.patchbukkit.bridge.BridgeUtils.convertUuid(ev.getItemUuid()))
+                instanceof net.minecraft.world.entity.item.ItemEntity copy && !copy.isRemoved() && !copy.getItem().isEmpty()) {
+            return new org.bukkit.event.entity.EntityPickupItemEvent(picker, (org.bukkit.entity.Item) copy.getBukkitEntity(), 0);
+        }
         // The real stack (enchantments, names) and Pumpkin's UUID, so Item.remove() removes Pumpkin's item.
         var stack = ev.hasItem() ? org.patchbukkit.bootstrap.InventoryBridge.protoToNms(ev.getItem()) : net.minecraft.world.item.ItemStack.EMPTY;
         if (stack.isEmpty()) stack = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new ItemStack(mat, Math.max(1, ev.getCount())));

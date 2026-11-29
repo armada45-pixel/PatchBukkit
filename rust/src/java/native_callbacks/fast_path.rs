@@ -250,7 +250,8 @@ pub extern "C" fn ffi_fast_teleport_entity(
 }
 
 /// Copies Paper-side state of an entity Paper created (a GSit seat) onto its Pumpkin mirror, which is the one
-/// clients see: `flags` bit 0 invisible, bit 1 no gravity, bit 2 silent. When the passenger UUID is not nil, the
+/// clients see: `flags` bit 0 invisible, bit 1 no gravity, bit 2 silent, bit 3 not persistent (left out of the
+/// world save). When the passenger UUID is not nil, the
 /// passenger (a player or entity) is mounted on it (`mount` = 1) or dismounted (`mount` = 0).
 #[unsafe(no_mangle)]
 pub extern "C" fn ffi_fast_mirror_entity_state(
@@ -267,9 +268,11 @@ pub extern "C" fn ffi_fast_mirror_entity_state(
     let entity_uuid = uuid::Uuid::from_u64_pair(entity_msb as u64, entity_lsb as u64);
     let passenger_uuid = uuid::Uuid::from_u64_pair(passenger_msb as u64, passenger_lsb as u64);
     let worlds = ctx.plugin_context.server.worlds.load();
+    // A player can be the vehicle too (CarryOn: `player.addPassenger(mob)`).
     let Some((world, vehicle)) = worlds
         .iter()
         .find_map(|w| w.get_entity_by_uuid(entity_uuid).map(|e| (w.clone(), e)))
+        .or_else(|| with_player_uuid(entity_uuid, |p| (p.world(), p as Arc<dyn EntityBase>)))
     else {
         return 0;
     };
@@ -278,6 +281,7 @@ pub extern "C" fn ffi_fast_mirror_entity_state(
         base.set_invisible(flags & 1 != 0);
         base.has_no_gravity.store(flags & 2 != 0, Ordering::Relaxed);
         base.set_silent(flags & 4 != 0);
+        base.persistent.store(flags & 8 == 0, Ordering::Relaxed);
     }
     if passenger_uuid.is_nil() {
         return 1;
@@ -292,23 +296,28 @@ pub extern "C" fn ffi_fast_mirror_entity_state(
     // Silent variants: Paper already fired the mount/dismount events for this change, and a Pumpkin event here would
     // reach the same plugins a second time (and re-enter this function when they react to it).
     if mount != 0 {
-        if !base.has_passenger(passenger_id) {
-            base.add_passenger_silently(vehicle.clone(), passenger);
-            let ids: Vec<pumpkin_protocol::VarInt> = base
-                .passengers
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .iter()
-                .map(|p| pumpkin_protocol::VarInt(p.get_entity().entity_id))
-                .collect();
-            world.broadcast_packet_all(&pumpkin_protocol::java::client::play::CSetPassengers::new(
-                pumpkin_protocol::VarInt(base.entity_id),
-                &ids,
-            ));
+        if base.has_passenger(passenger_id) {
+            return 1;
         }
+        base.add_passenger_silently(vehicle.clone(), passenger);
     } else if base.has_passenger(passenger_id) {
         base.remove_passenger_sync(passenger_id);
+    } else {
+        return 1;
     }
+    // Sent to the whole world: Pumpkin's dismount packet goes to the vehicle's chunk viewers only, which missed the
+    // player when the vehicle was a player (CarryOn put the cow down but clients still showed it riding).
+    let ids: Vec<pumpkin_protocol::VarInt> = base
+        .passengers
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .map(|p| pumpkin_protocol::VarInt(p.get_entity().entity_id))
+        .collect();
+    world.broadcast_packet_all(&pumpkin_protocol::java::client::play::CSetPassengers::new(
+        pumpkin_protocol::VarInt(base.entity_id),
+        &ids,
+    ));
     1
 }
 

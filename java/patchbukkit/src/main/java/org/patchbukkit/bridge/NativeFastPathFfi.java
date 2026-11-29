@@ -405,7 +405,8 @@ public final class NativeFastPathFfi {
             double vz = seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 5);
             float yaw = (float) seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 6);
             float pitch = (float) seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 7);
-            handle.setPosRaw(x, y, z);
+            // setPos, not setPosRaw: area lookups (getNearbyEntities) test the bounding box, which setPosRaw leaves behind
+            handle.setPos(x, y, z);
             handle.setYRot(yaw);
             handle.setXRot(pitch);
             handle.setDeltaMovement(vx, vy, vz);

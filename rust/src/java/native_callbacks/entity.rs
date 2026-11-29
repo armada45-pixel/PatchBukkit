@@ -268,6 +268,88 @@ pub fn ffi_native_bridge_set_entity_custom_name_impl(
     Some(())
 }
 
+pub fn ffi_native_bridge_set_display_text_impl(
+    request: crate::proto::patchbukkit::entity::SetDisplayTextRequest,
+) -> Option<()> {
+    let ctx = CALLBACK_CONTEXT.get()?;
+    let uuid = uuid::Uuid::parse_str(&request.uuid.as_ref()?.value).ok()?;
+    let entity = ctx
+        .plugin_context
+        .server
+        .worlds
+        .load()
+        .iter()
+        .find_map(|world| world.get_entity_by_uuid(uuid))?;
+    let display = entity
+        .cast_any()
+        .downcast_ref::<pumpkin::entity::decoration::display::TextDisplayEntity>()?;
+    if let Ok(text) = serde_json::from_str::<pumpkin_util::text::TextComponent>(&request.text_json) {
+        display.set_text(text);
+    }
+    display.display.set_billboard(u8::try_from(request.billboard).ok()?);
+    if request.view_range > 0.0 {
+        display.display.set_view_range(request.view_range);
+    }
+    Some(())
+}
+
+/// Where Bukkit persistent data sits in a Pumpkin entity's custom data. Entities loaded from a Paper world have it
+/// flat instead (Pumpkin reads their `BukkitValues` as the whole custom data): keys with a namespace, `stackmob:size`.
+const BUKKIT_VALUES: &str = "BukkitValues";
+
+/// The entity's Bukkit persistent data as Java NBT, empty when it has none.
+pub fn bukkit_values_of(entity: &pumpkin::entity::Entity) -> Vec<u8> {
+    let data = entity
+        .custom_data
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let pdc = data.get_compound(BUKKIT_VALUES).cloned().unwrap_or_else(|| {
+        let mut flat = pumpkin_nbt::compound::NbtCompound::new();
+        for (k, v) in data.child_tags.iter().filter(|(k, _)| k.contains(':')) {
+            flat.put(k, v.clone());
+        }
+        flat
+    });
+    if pdc.is_empty() {
+        return Vec::new();
+    }
+    pumpkin_nbt::Nbt::new(String::new(), pdc).write().to_vec()
+}
+
+pub fn ffi_native_bridge_set_entity_bukkit_values_impl(
+    request: crate::proto::patchbukkit::entity::SetEntityBukkitValuesRequest,
+) -> Option<()> {
+    let ctx = CALLBACK_CONTEXT.get()?;
+    let uuid = uuid::Uuid::parse_str(&request.uuid.as_ref()?.value).ok()?;
+    let entity = ctx
+        .plugin_context
+        .server
+        .worlds
+        .load()
+        .iter()
+        .find_map(|world| world.get_entity_by_uuid(uuid))?;
+    let pdc = if request.nbt.is_empty() {
+        None
+    } else {
+        let mut reader = pumpkin_nbt::deserializer::NbtReadHelperJava::new(std::io::Cursor::new(request.nbt.as_slice()));
+        Some(pumpkin_nbt::Nbt::read(&mut reader).ok()?.root_tag)
+    };
+    let mut data = entity
+        .get_entity()
+        .custom_data
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // the flat copy from a Paper world is replaced by the nested one
+    data.child_tags.retain(|k, _| !k.contains(':'));
+    match pdc {
+        Some(pdc) => data.put_compound(BUKKIT_VALUES, pdc),
+        None => {
+            data.child_tags.remove(BUKKIT_VALUES);
+        }
+    }
+    Some(())
+}
+
 pub fn ffi_native_bridge_get_gamemode_impl(
     request: Uuid,
 ) -> Option<crate::proto::patchbukkit::entity::GetGamemodeResponse> {

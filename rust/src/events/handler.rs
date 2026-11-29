@@ -3331,8 +3331,9 @@ impl_cancellable_event!(
             pos_x: self.position.x,
             pos_y: self.position.y,
             pos_z: self.position.z,
+            // the UUID Bukkit knows the world by (Pumpkin's own changes every start)
             world_uuid: Some(Uuid {
-                value: self.world.uuid.to_string(),
+                value: crate::java::native_callbacks::world_ids::bukkit_uuid(&self.world).to_string(),
             }),
             spawn_reason: self.spawn_reason.clone(),
             entity_uuid: Some(Uuid {

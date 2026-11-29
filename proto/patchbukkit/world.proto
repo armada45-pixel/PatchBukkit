@@ -157,6 +157,8 @@ message EntitySummaryProto {
   bool is_player = 8;
   string custom_name = 9;
   int32 entity_id = 10;
+  // the entity's Bukkit persistent data (NBT compound, Java format), empty when it has none
+  bytes bukkit_values = 11;
 }
 
 message GetWorldEntitiesRequest {
