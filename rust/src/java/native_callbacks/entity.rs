@@ -247,6 +247,27 @@ pub fn ffi_native_bridge_set_entity_pose_impl(
     Some(())
 }
 
+pub fn ffi_native_bridge_set_entity_custom_name_impl(
+    request: crate::proto::patchbukkit::entity::SetEntityCustomNameRequest,
+) -> Option<()> {
+    let ctx = CALLBACK_CONTEXT.get()?;
+    let uuid = uuid::Uuid::parse_str(&request.uuid.as_ref()?.value).ok()?;
+    let entity = ctx
+        .plugin_context
+        .server
+        .worlds
+        .load()
+        .iter()
+        .find_map(|world| world.get_entity_by_uuid(uuid))?;
+    let entity = entity.get_entity();
+    match serde_json::from_str::<pumpkin_util::text::TextComponent>(&request.name_json) {
+        Ok(name) => entity.set_custom_name(name),
+        Err(_) => entity.clear_custom_name(),
+    }
+    entity.set_custom_name_visible(request.visible);
+    Some(())
+}
+
 pub fn ffi_native_bridge_get_gamemode_impl(
     request: Uuid,
 ) -> Option<crate::proto::patchbukkit::entity::GetGamemodeResponse> {

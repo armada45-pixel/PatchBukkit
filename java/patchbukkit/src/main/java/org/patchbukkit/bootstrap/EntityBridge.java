@@ -43,6 +43,7 @@ import patchbukkit.entity.EntityVelocityResponse;
 import patchbukkit.entity.GetEntityIdResponse;
 import patchbukkit.entity.IsOnGroundResponse;
 import patchbukkit.entity.SetEntityHealthRequest;
+import patchbukkit.entity.SetEntityCustomNameRequest;
 import patchbukkit.entity.SetEntityPoseRequest;
 import patchbukkit.entity.SetEntityVelocityRequest;
 import patchbukkit.entity.TeleportEntityRequest;
@@ -68,6 +69,8 @@ public final class EntityBridge {
 
     private static final Logger LOGGER = Logger.getLogger("PatchBukkit");
     private static final Set<UUID> MIRRORED_FROM_PUMPKIN = ConcurrentHashMap.newKeySet();
+    /** Paper copies of Pumpkin entities and the tick each was made: Pumpkin removes entities without telling Paper. */
+    private static final java.util.Map<UUID, Integer> PUMPKIN_MIRRORS = new ConcurrentHashMap<>();
 
     private EntityBridge() {}
 
@@ -138,6 +141,11 @@ public final class EntityBridge {
                     .visit(Advice.to(OnGetEntityIdAdvice.class).on(
                         ElementMatchers.named("getEntityId").and(ElementMatchers.takesNoArguments())
                     ))
+                    .visit(Advice.to(OnSetCustomNameAdvice.class).on(
+                        ElementMatchers.named("setCustomName").and(ElementMatchers.takesArguments(String.class))
+                            .or(ElementMatchers.named("customName").and(ElementMatchers.takesArguments(1)))
+                            .or(ElementMatchers.named("setCustomNameVisible").and(ElementMatchers.takesArguments(boolean.class)))
+                    ))
                     .make())
                     .load(CraftEntity.class.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
             } catch (Throwable t) {
@@ -185,34 +193,92 @@ public final class EntityBridge {
                     UUID entityUuid = BridgeUtils.convertUuid(proto.getUuid());
                     if (entityUuid == null || level.getEntity(entityUuid) != null) continue;
 
-                    String typeStr = proto.getEntityType().toLowerCase(Locale.ROOT);
-                    Identifier key = typeStr.contains(":") ? Identifier.parse(typeStr) : Identifier.fromNamespaceAndPath("minecraft", typeStr);
-                    net.minecraft.world.entity.EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getValue(key);
-                    if (entityType == null) {
-                        entityType = net.minecraft.world.entity.EntityTypes.PIG;
-                    }
-                    Entity entity = entityType.create(level, EntitySpawnReason.LOAD);
-                    if (entity != null) {
-                        if (proto.getEntityId() != 0) {
-                            entity.setId(proto.getEntityId());
-                        }
-                        entity.setUUID(entityUuid);
-                        entity.setPos(proto.getX(), proto.getY(), proto.getZ());
-                        entity.setYRot(proto.getYaw());
-                        entity.setXRot(proto.getPitch());
-                        if (!proto.getCustomName().isEmpty()) {
-                            entity.setCustomName(io.papermc.paper.adventure.PaperAdventure.asVanilla(
-                                net.kyori.adventure.text.Component.text(proto.getCustomName())
-                            ));
-                        }
-                        MIRRORED_FROM_PUMPKIN.add(entityUuid);
-                        level.addWithUUID(entity);
-                    }
+                    addMirror(level, entityUuid, proto.getEntityId(), proto.getEntityType(), proto.getX(), proto.getY(),
+                        proto.getZ(), proto.getYaw(), proto.getPitch(), proto.getCustomName());
                 }
             }
         } catch (Throwable t) {
             // Was swallowed silently, which hid that no Pumpkin entity was ever mirrored.
             java.util.logging.Logger.getLogger("PatchBukkit").log(java.util.logging.Level.WARNING, "Mirroring Pumpkin entities failed", t);
+        }
+    }
+
+    /** Adds Paper's copy of a Pumpkin entity (no echo back to Pumpkin); null if the type cannot be made. */
+    private static Entity addMirror(ServerLevel level, UUID entityUuid, int entityId, String type, double x, double y, double z,
+                                    float yaw, float pitch, String customName) {
+        String typeStr = type.toLowerCase(Locale.ROOT);
+        Identifier key = typeStr.contains(":") ? Identifier.parse(typeStr) : Identifier.fromNamespaceAndPath("minecraft", typeStr);
+        net.minecraft.world.entity.EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getValue(key);
+        if (entityType == null) {
+            entityType = net.minecraft.world.entity.EntityTypes.PIG;
+        }
+        Entity entity = entityType.create(level, EntitySpawnReason.LOAD);
+        if (entity == null) return null;
+        if (entityId != 0) {
+            entity.setId(entityId);
+        }
+        entity.setUUID(entityUuid);
+        entity.setPos(x, y, z);
+        entity.setYRot(yaw);
+        entity.setXRot(pitch);
+        if (!customName.isEmpty()) {
+            entity.setCustomName(io.papermc.paper.adventure.PaperAdventure.asVanilla(
+                net.kyori.adventure.text.Component.text(customName)
+            ));
+        }
+        MIRRORED_FROM_PUMPKIN.add(entityUuid);
+        if (!level.addWithUUID(entity)) {
+            MIRRORED_FROM_PUMPKIN.remove(entityUuid);
+            return null;
+        }
+        PUMPKIN_MIRRORS.put(entityUuid, net.minecraft.server.MinecraftServer.currentTick);
+        return entity;
+    }
+
+    /**
+     * Every 30 s: discards the Paper copies whose Pumpkin entity is gone (died, despawned, unloaded), so the Paper
+     * level does not grow forever and plugins (StackMob) do not merge into ghosts. Copies younger than 5 s are kept:
+     * one made in CreatureSpawnEvent is in Pumpkin only once the event has returned.
+     */
+    public static void sweepMirrors(Iterable<ServerLevel> levels) {
+        int now = net.minecraft.server.MinecraftServer.currentTick;
+        if (now % 600 != 0 || PUMPKIN_MIRRORS.isEmpty()) return;
+        try {
+            for (ServerLevel level : levels) {
+                if (level.getWorld() == null) continue;
+                GetWorldEntitiesResponse res = NativeBridgeFfi.getWorldEntities(GetWorldEntitiesRequest.newBuilder()
+                    .setWorldUuid(BridgeUtils.convertUuid(level.getWorld().getUID())).build());
+                if (res == null) continue; // no Pumpkin world for this level: keep its copies
+                Set<UUID> alive = new java.util.HashSet<>();
+                for (EntitySummaryProto p : res.getEntitiesList()) alive.add(BridgeUtils.convertUuid(p.getUuid()));
+                for (var e : PUMPKIN_MIRRORS.entrySet()) {
+                    if (now - e.getValue() < 100 || alive.contains(e.getKey())) continue;
+                    Entity copy = level.getEntity(e.getKey());
+                    if (copy == null) continue; // a copy in another level
+                    PUMPKIN_MIRRORS.remove(e.getKey());
+                    copy.discard();
+                }
+            }
+            // copies Paper removed by a path that skipped handleEntityRemoved
+            PUMPKIN_MIRRORS.entrySet().removeIf(e -> now - e.getValue() >= 100 && org.bukkit.Bukkit.getEntity(e.getKey()) == null);
+        } catch (Throwable t) {
+            LOGGER.log(Level.WARNING, "[PatchBukkit] Sweeping Paper copies of removed Pumpkin entities failed", t);
+        }
+    }
+
+    /** Paper's copy of a creature Pumpkin is about to add (CreatureSpawnEvent), made now so plugins can mark it. */
+    public static org.bukkit.entity.Entity mirrorPumpkinEntity(UUID worldUuid, UUID entityUuid, int entityId, String type,
+                                                               double x, double y, double z) {
+        if (worldUuid == null || entityUuid == null) return null;
+        org.bukkit.entity.Entity known = org.bukkit.Bukkit.getEntity(entityUuid);
+        if (known != null) return known;
+        if (!(org.bukkit.Bukkit.getWorld(worldUuid) instanceof org.bukkit.craftbukkit.CraftWorld world)) return null;
+        try {
+            Entity entity = addMirror(world.getHandle(), entityUuid, entityId, type, x, y, z, 0f, 0f, "");
+            return entity == null ? null : entity.getBukkitEntity();
+        } catch (Throwable t) {
+            LOGGER.log(Level.WARNING, "[PatchBukkit] Could not mirror spawning " + type + " " + entityUuid, t);
+            return null;
         }
     }
 
@@ -324,6 +390,7 @@ public final class EntityBridge {
     public static void handleEntityRemoved(Entity entity) {
         if (entity == null || entity instanceof ServerPlayer) return;
         MIRRORED_FROM_PUMPKIN.remove(entity.getUUID());
+        PUMPKIN_MIRRORS.remove(entity.getUUID());
         try {
             NativeBridgeFfi.removeEntity(BridgeUtils.convertUuid(entity.getUUID()));
         } catch (Throwable ignored) {}
@@ -426,6 +493,24 @@ public final class EntityBridge {
                 SetEntityPoseRequest.newBuilder()
                     .setUuid(BridgeUtils.convertUuid(handle.getUUID()))
                     .setPose(pose.name())
+                    .build()
+            );
+        } catch (Throwable ignored) {}
+    }
+
+    /** A name a plugin set (StackMob's stack size) is only in Paper's mirror; Pumpkin sends what players see. */
+    public static void pushCustomNameToPumpkin(CraftEntity craftEntity) {
+        if (craftEntity == null || craftEntity instanceof org.bukkit.entity.Player || !NativeFastPathFfi.isInitialized()) return;
+        Entity handle = craftEntity.getHandle();
+        if (handle == null) return;
+        try {
+            var name = handle.getCustomName();
+            NativeBridgeFfi.setEntityCustomName(
+                SetEntityCustomNameRequest.newBuilder()
+                    .setUuid(BridgeUtils.convertUuid(handle.getUUID()))
+                    .setNameJson(name == null ? "" : net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
+                        .serialize(io.papermc.paper.adventure.PaperAdventure.asAdventure(name)))
+                    .setVisible(handle.isCustomNameVisible())
                     .build()
             );
         } catch (Throwable ignored) {}
@@ -639,6 +724,13 @@ public final class EntityBridge {
         @Advice.OnMethodExit
         public static void onExit(@Advice.This CraftEntity craftEntity, @Advice.Argument(0) Pose pose) {
             EntityBridge.pushPoseToPumpkin(craftEntity, pose);
+        }
+    }
+
+    public static final class OnSetCustomNameAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.This CraftEntity craftEntity) {
+            EntityBridge.pushCustomNameToPumpkin(craftEntity);
         }
     }
 

@@ -101,6 +101,16 @@ public class PatchBukkitEventFactory {
                             } catch (Throwable ignored) {}
                         }
                     }
+                } else if (event instanceof org.bukkit.event.entity.CreatureSpawnEvent cse && cse.isCancelled()) {
+                    // Pumpkin will not add it: drop the mirror made for the event (its Pumpkin removal finds nothing)
+                    if (cse.getEntity() instanceof org.bukkit.craftbukkit.entity.CraftEntity ce) ce.getHandle().discard();
+                } else if (event instanceof org.bukkit.event.entity.CreatureSpawnEvent spawned
+                        && spawned.getEntity() instanceof org.bukkit.craftbukkit.entity.CraftEntity ce
+                        && ce.getHandle().hasCustomName()) {
+                    // A name set during the event found no Pumpkin entity yet: Pumpkin adds it after the event returns.
+                    // Two heartbeats later: the next one can start the moment this dispatch lets go of the lock.
+                    org.patchbukkit.bootstrap.SchedulerBridge.runOnMainThread(() -> org.patchbukkit.bootstrap.SchedulerBridge.runOnMainThread(
+                        () -> org.patchbukkit.bootstrap.EntityBridge.pushCustomNameToPumpkin(ce)));
                 } else if (event instanceof org.bukkit.event.inventory.InventoryCloseEvent iclose) {
                     if (iclose.getPlayer() instanceof org.bukkit.craftbukkit.entity.CraftPlayer cp) {
                         var handle = cp.getHandle();
@@ -231,9 +241,12 @@ public class PatchBukkitEventFactory {
         if (mat == null || mat.isAir() || !mat.isItem()) return null;
         if (!(getEntity(ev.getEntityId()) instanceof org.bukkit.entity.LivingEntity picker)) return null;
         var level = ((org.bukkit.craftbukkit.CraftWorld) picker.getWorld()).getHandle();
-        var nms = new net.minecraft.world.entity.item.ItemEntity(level, ev.getItemX(), ev.getItemY(), ev.getItemZ(),
-            org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new ItemStack(mat, Math.max(1, ev.getCount()))));
+        // The real stack (enchantments, names) and Pumpkin's UUID, so Item.remove() removes Pumpkin's item.
+        var stack = ev.hasItem() ? org.patchbukkit.bootstrap.InventoryBridge.protoToNms(ev.getItem()) : net.minecraft.world.item.ItemStack.EMPTY;
+        if (stack.isEmpty()) stack = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new ItemStack(mat, Math.max(1, ev.getCount())));
+        var nms = new net.minecraft.world.entity.item.ItemEntity(level, ev.getItemX(), ev.getItemY(), ev.getItemZ(), stack);
         nms.setId(ev.getItemEntityId());
+        if (ev.hasItemUuid()) nms.setUUID(org.patchbukkit.bridge.BridgeUtils.convertUuid(ev.getItemUuid()));
         // shortcut: remaining is always 0 (Pumpkin fires before it knows how much fits); plugins that read it get 0.
         return new org.bukkit.event.entity.EntityPickupItemEvent(picker, (org.bukkit.entity.Item) nms.getBukkitEntity(), 0);
     }
@@ -1537,7 +1550,15 @@ public class PatchBukkitEventFactory {
             }
             case CREATURE_SPAWN -> {
                 var ev = event.getCreatureSpawn();
-                Entity ent = getEntity(ev.getEntityId());
+                // Pumpkin fires this before adding the creature, so no lookup finds it (a fake pig came back): mirror it
+                // now, so what plugins mark (StackMob's stack size) sits on the entity players will see.
+                Entity ent = ev.hasEntityUuid() && ev.hasWorldUuid()
+                    ? org.patchbukkit.bootstrap.EntityBridge.mirrorPumpkinEntity(
+                        org.patchbukkit.bridge.BridgeUtils.convertUuid(ev.getWorldUuid()),
+                        org.patchbukkit.bridge.BridgeUtils.convertUuid(ev.getEntityUuid()),
+                        ev.getEntityId(), ev.getEntityType(), ev.getPosX(), ev.getPosY(), ev.getPosZ())
+                    : null;
+                if (ent == null) ent = getEntity(ev.getEntityId());
                 if (ent instanceof org.bukkit.entity.LivingEntity le) {
                     org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason =
                         org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT;

@@ -112,6 +112,7 @@ public final class SchedulerBridge {
                 }
                 tickPaperSchedulers(server);
                 InventoryBridge.flushInPlaceChanges();
+                EntityBridge.sweepMirrors(server.getAllLevels());
                 org.patchbukkit.network.VirtualChannelManager.getInstance().tickChannels();
                 org.patchbukkit.bootstrap.CommandBridge.checkAndSyncIfNeeded();
             }

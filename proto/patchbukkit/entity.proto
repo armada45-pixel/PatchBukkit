@@ -39,6 +39,14 @@ message SetEntityPoseRequest {
   string pose = 2;
 }
 
+// A name a plugin set on a mirrored entity (StackMob's "5x Zombie"), sent to Pumpkin so players see it.
+message SetEntityCustomNameRequest {
+  patchbukkit.common.UUID uuid = 1;
+  // JSON text component; empty clears the name
+  string name_json = 2;
+  bool visible = 3;
+}
+
 message EntityVelocityResponse {
   double x = 1;
   double y = 2;

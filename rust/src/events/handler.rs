@@ -3331,8 +3331,13 @@ impl_cancellable_event!(
             pos_x: self.position.x,
             pos_y: self.position.y,
             pos_z: self.position.z,
-            world_uuid: None,
+            world_uuid: Some(Uuid {
+                value: self.world.uuid.to_string(),
+            }),
             spawn_reason: self.spawn_reason.clone(),
+            entity_uuid: Some(Uuid {
+                value: self.entity_uuid.to_string(),
+            }),
         }),
         None
     )
@@ -3742,21 +3747,40 @@ impl_cancellable_event!(
     )
 );
 
-impl_cancellable_event!(
-    pumpkin::plugin::entity::entity_pickup_item::EntityPickupItemEvent,
-    |self| (
-        Data::EntityPickupItem(EntityPickupItemEvent {
-            entity_id: self.entity_id,
-            item_name: self.item_name.clone(),
-            count: u32::from(self.count),
-            item_entity_id: self.item_entity_id,
-            item_x: self.item_position.x,
-            item_y: self.item_position.y,
-            item_z: self.item_position.z,
-        }),
-        None
-    )
-);
+impl PatchBukkitEvent for pumpkin::plugin::entity::entity_pickup_item::EntityPickupItemEvent {
+    fn to_payload(&self, server: Arc<Server>) -> JvmEventPayload {
+        // The real stack and UUID: a plugin that gives the stack itself and removes the entity (zItemStacker) got a
+        // plain stack with a random UUID, so enchantments were lost and the item was picked up again every tick.
+        let entity = server.worlds.load().iter().find_map(|w| w.get_entity_by_id(self.item_entity_id));
+        let item = entity.as_ref().and_then(|e| e.get_item_entity()).map(|i| {
+            crate::java::native_callbacks::itemstack::pumpkin_item_to_proto(
+                &i.get_item_stack().lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+            )
+        });
+        let item_uuid = item.as_ref().and(entity.as_ref()).map(|e| Uuid {
+            value: e.get_entity().entity_uuid.to_string(),
+        });
+        JvmEventPayload {
+            event: Event {
+                data: Some(Data::EntityPickupItem(EntityPickupItemEvent {
+                    entity_id: self.entity_id,
+                    item_name: self.item_name.clone(),
+                    count: u32::from(self.count),
+                    item_entity_id: self.item_entity_id,
+                    item_x: self.item_position.x,
+                    item_y: self.item_position.y,
+                    item_z: self.item_position.z,
+                    item,
+                    item_uuid,
+                })),
+            },
+            context: EventContext { server, player: None },
+        }
+    }
+    fn set_cancelled(&mut self, cancelled: bool) {
+        pumpkin::plugin::Cancellable::set_cancelled(self, cancelled);
+    }
+}
 
 impl_cancellable_event!(
     pumpkin::plugin::entity::entity_place::EntityPlaceEvent,
