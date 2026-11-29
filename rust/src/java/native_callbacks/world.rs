@@ -8,7 +8,8 @@ use crate::{
         common::{EmptyRequest, Uuid as ProtoUuid},
         world::{
             ChunkCoordProto, CreateWorldExplosionRequest, EntitySummaryProto, GetBlockDataRequest,
-            GetBlockDataResponse, GetForceLoadedChunksRequest, GetForceLoadedChunksResponse,
+            GetBlockDataResponse, GetForceLoadedChunksRequest, GetHighestBlockYRequest,
+            GetHighestBlockYResponse, GetForceLoadedChunksResponse,
             GetWorldBorderRequest, GetWorldEntitiesRequest, GetWorldEntitiesResponse,
             GetWorldGamerulesRequest, GetWorldGamerulesResponse, GetWorldInfoRequest,
             GetWorldInfoResponse, GetWorldsResponse, PlayWorldSoundRequest, SaveWorldRequest,
@@ -68,6 +69,25 @@ fn find_world(world_uuid_proto: Option<&ProtoUuid>) -> Option<Arc<pumpkin::world
         .find(|w| super::world_ids::is_world(w, world_uuid))
         .cloned()
         .or_else(|| worlds.first().cloned())
+}
+
+pub fn ffi_native_bridge_get_highest_block_y_impl(
+    request: GetHighestBlockYRequest,
+) -> Option<GetHighestBlockYResponse> {
+    use pumpkin_world::chunk::ChunkHeightmapType;
+    let world = find_world(request.world_uuid.as_ref())?;
+    // shortcut: Pumpkin keeps no OCEAN_FLOOR heightmap; those (and the _WG ones) read WORLD_SURFACE
+    let kind = match request.heightmap.as_str() {
+        "MOTION_BLOCKING" => ChunkHeightmapType::MotionBlocking,
+        "MOTION_BLOCKING_NO_LEAVES" => ChunkHeightmapType::MotionBlockingNoLeaves,
+        _ => ChunkHeightmapType::WorldSurface,
+    };
+    let mut y = world.get_heightmap_height(kind, request.x, request.z);
+    if y < world.min_y {
+        // heightmap not computed for this chunk: scan the column
+        y = world.get_top_block(pumpkin_util::math::vector2::Vector2::new(request.x, request.z));
+    }
+    Some(GetHighestBlockYResponse { y })
 }
 
 pub fn ffi_native_bridge_get_block_data_impl(

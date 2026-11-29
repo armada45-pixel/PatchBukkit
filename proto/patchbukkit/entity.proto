@@ -58,6 +58,12 @@ message SetDisplayTextRequest {
   float view_range = 4;
 }
 
+// Growth age a plugin set on an ageable mob (StackMob's bred child: setBaby), sent to Pumpkin's copy; negative is a baby.
+message SetEntityAgeRequest {
+  patchbukkit.common.UUID uuid = 1;
+  int32 age = 2;
+}
+
 // A name a plugin set on a mirrored entity (StackMob's "5x Zombie"), sent to Pumpkin so players see it.
 message SetEntityCustomNameRequest {
   patchbukkit.common.UUID uuid = 1;

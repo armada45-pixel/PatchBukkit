@@ -15,6 +15,7 @@ pumpkin = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.2.2+26.3
 pumpkin-data = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.2.2+26.3-26.60", package = "pumpkin-data" }
 pumpkin-protocol = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.2.2+26.3-26.60", package = "pumpkin-protocol" }
 pumpkin-util = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.2.2+26.3-26.60", package = "pumpkin-util" }
+pumpkin-world = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.2.2+26.3-26.60", package = "pumpkin-world" }
 pumpkin-config = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.2.2+26.3-26.60", package = "pumpkin-config" }
 pumpkin-nbt = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.2.2+26.3-26.60", package = "pumpkin-nbt" }
 pumpkin-api-macros = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.2.2+26.3-26.60", package = "pumpkin-api-macros" }

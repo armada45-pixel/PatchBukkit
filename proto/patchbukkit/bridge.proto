@@ -31,6 +31,7 @@ service NativeBridge {
   rpc SetEntityPose(patchbukkit.entity.SetEntityPoseRequest) returns (google.protobuf.Empty);
   rpc SetEntityCustomName(patchbukkit.entity.SetEntityCustomNameRequest) returns (google.protobuf.Empty);
   rpc SetDisplayText(patchbukkit.entity.SetDisplayTextRequest) returns (google.protobuf.Empty);
+  rpc SetEntityAge(patchbukkit.entity.SetEntityAgeRequest) returns (google.protobuf.Empty);
   rpc SetEntityBukkitValues(patchbukkit.entity.SetEntityBukkitValuesRequest) returns (google.protobuf.Empty);
   rpc TeleportEntity(patchbukkit.entity.TeleportEntityRequest) returns (google.protobuf.Empty);
   rpc RemoveEntity(patchbukkit.common.UUID) returns (google.protobuf.Empty);
@@ -92,6 +93,7 @@ service NativeBridge {
   rpc ClearPlayerInventory(patchbukkit.common.UUID) returns (google.protobuf.Empty);
 
   rpc GetBlockData(patchbukkit.world.GetBlockDataRequest) returns (patchbukkit.world.GetBlockDataResponse);
+  rpc GetHighestBlockY(patchbukkit.world.GetHighestBlockYRequest) returns (patchbukkit.world.GetHighestBlockYResponse);
   rpc SetBlockData(patchbukkit.world.SetBlockDataRequest) returns (google.protobuf.Empty);
   rpc SpawnParticle(patchbukkit.world.SpawnParticleRequest) returns (google.protobuf.Empty);
   rpc GetWorlds(patchbukkit.common.EmptyRequest) returns (patchbukkit.world.GetWorldsResponse);

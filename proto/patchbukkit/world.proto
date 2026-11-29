@@ -20,6 +20,19 @@ message GetBlockDataResponse {
   string block_state = 1;
 }
 
+// World.getHighestBlockYAt: Paper's own chunks are empty, the heightmap is Pumpkin's (Essentials /tpr).
+message GetHighestBlockYRequest {
+  patchbukkit.common.UUID world_uuid = 1;
+  int32 x = 2;
+  int32 z = 3;
+  // Bukkit HeightMap name: MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES, WORLD_SURFACE, ...
+  string heightmap = 4;
+}
+
+message GetHighestBlockYResponse {
+  int32 y = 1;
+}
+
 message SetBlockDataRequest {
   patchbukkit.common.UUID world_uuid = 1;
   int32 x = 2;

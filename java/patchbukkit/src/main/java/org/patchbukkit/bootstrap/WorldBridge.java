@@ -179,6 +179,8 @@ public final class WorldBridge {
             try {
                 byteBuddy
                     .redefine(CraftWorld.class)
+                    .method(ElementMatchers.named("getHighestBlockYAt").and(ElementMatchers.takesArguments(int.class, int.class, org.bukkit.HeightMap.class)))
+                    .intercept(MethodDelegation.to(CraftWorldChunkInterceptor.class))
                     .method(ElementMatchers.named("isChunkGenerated").and(ElementMatchers.takesArguments(int.class, int.class)))
                     .intercept(MethodDelegation.to(CraftWorldChunkInterceptor.class))
                     .method(ElementMatchers.named("isChunkLoaded").and(ElementMatchers.takesArguments(int.class, int.class)))
@@ -669,6 +671,23 @@ public final class WorldBridge {
     }
 
     public static final class CraftWorldChunkInterceptor {
+
+        /** Paper's chunks hold no terrain, so its heightmap says void everywhere (Essentials /tpr gave up). */
+        @RuntimeType
+        public static int getHighestBlockYAt(
+            @This CraftWorld world,
+            @Argument(0) int x,
+            @Argument(1) int z,
+            @Argument(2) org.bukkit.HeightMap heightMap
+        ) {
+            var res = NativeBridgeFfi.getHighestBlockY(patchbukkit.world.GetHighestBlockYRequest.newBuilder()
+                .setWorldUuid(BridgeUtils.convertUuid(world.getUID()))
+                .setX(x)
+                .setZ(z)
+                .setHeightmap(heightMap.name())
+                .build());
+            return res != null ? res.getY() : world.getMinHeight() - 1;
+        }
 
         @RuntimeType
         public static boolean isChunkGenerated(

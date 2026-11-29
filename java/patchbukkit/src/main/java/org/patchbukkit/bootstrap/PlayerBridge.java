@@ -759,6 +759,13 @@ public final class PlayerBridge {
     }
 
     public static final class OnSetHealthAdvice {
+        /** Paper would kill its own copy of the player too (a second death event, drops in Paper's world): skip it,
+         *  the exit advice hands the death to Pumpkin. */
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
+        public static boolean onEnter(@Advice.This CraftLivingEntity entity, @Advice.Argument(0) double health) {
+            return health <= 0 && entity instanceof org.bukkit.entity.Player;
+        }
+
         @Advice.OnMethodExit
         public static void onExit(@Advice.This CraftLivingEntity entity, @Advice.Argument(0) double health) {
             PlayerBridge.pushHealthToPumpkin(entity, health);

@@ -132,6 +132,17 @@ pub async fn on_load_inner(plugin: &PatchBukkitPlugin, server: Arc<Context>) -> 
                     true,
                 );
 
+                // Plugin messages (Messenger) have no Bukkit event a listener could register, so nothing
+                // ever subscribed to this one: voicechat, PlasmoVoice and voicemessages never got a reply.
+                crate::java::native_callbacks::events::register_single_event::<
+                    pumpkin::plugin::player::player_custom_payload::PlayerCustomPayloadEvent,
+                >(
+                    &server_clone,
+                    &command_tx,
+                    pumpkin::plugin::EventPriority::Normal,
+                    true,
+                );
+
                 crate::java::native_callbacks::events::register_single_event::<
                     pumpkin::plugin::server::server_tick_start::ServerTickStartEvent,
                 >(

@@ -109,6 +109,17 @@ pub fn ffi_native_bridge_get_entity_uuid_impl(
 pub fn ffi_native_bridge_set_entity_health_impl(request: SetEntityHealthRequest) -> Option<()> {
     if let Some(()) = with_player(request.uuid.as_ref(), |player| {
         let health = request.health as f32;
+        if health <= 0.0 && player.living_entity.health.load() > 0.0 {
+            // A plugin's setHealth(0) (Essentials /kill) is a death: only Pumpkin's damage path fires the death
+            // event (BetterKeepInventory), drops the items and keeps them for respawn. Off this thread: the death
+            // event goes back into Paper, which may be waiting in this call.
+            if let Some(ctx) = CALLBACK_CONTEXT.get() {
+                ctx.runtime.spawn(async move {
+                    let _ = player.damage(&*player, f32::MAX, pumpkin_data::damage::DamageType::GENERIC_KILL);
+                });
+            }
+            return;
+        }
         player.set_health(health);
     }) {
         return Some(());
@@ -293,6 +304,23 @@ pub fn ffi_native_bridge_set_display_text_impl(
     Some(())
 }
 
+pub fn ffi_native_bridge_set_entity_age_impl(
+    request: crate::proto::patchbukkit::entity::SetEntityAgeRequest,
+) -> Option<()> {
+    let ctx = CALLBACK_CONTEXT.get()?;
+    let uuid = uuid::Uuid::parse_str(&request.uuid.as_ref()?.value).ok()?;
+    let entity = ctx
+        .plugin_context
+        .server
+        .worlds
+        .load()
+        .iter()
+        .find_map(|world| world.get_entity_by_uuid(uuid))?;
+    // shortcut: only AgeableMob (animals, villagers); zombies and piglins keep their own baby flag, not mirrored yet
+    entity.get_mob()?.as_ageable()?.set_age(request.age);
+    Some(())
+}
+
 /// Where Bukkit persistent data sits in a Pumpkin entity's custom data. Entities loaded from a Paper world have it
 /// flat instead (Pumpkin reads their `BukkitValues` as the whole custom data): keys with a namespace, `stackmob:size`.
 const BUKKIT_VALUES: &str = "BukkitValues";
@@ -385,7 +413,9 @@ pub fn ffi_native_bridge_teleport_entity_impl(request: TeleportEntityRequest) ->
             return;
         }
         let position = pumpkin_util::math::vector3::Vector3::new(pos.x, pos.y, pos.z);
-        player.living_entity.entity.pos.store(position);
+        // set_pos, not pos.store: it also moves chunk_pos, which the teleport's chunk-view update reads. A bare store
+        // made teleport's own set_pos see no change, so a plugin teleport into unloaded chunks froze the map.
+        player.living_entity.entity.set_pos(position);
         player.living_entity.entity.yaw.store(yaw);
         player.living_entity.entity.pitch.store(pitch);
         let world = player.living_entity.entity.world.load_full();
@@ -402,7 +432,7 @@ pub fn ffi_native_bridge_teleport_entity_impl(request: TeleportEntityRequest) ->
     for world in ctx.plugin_context.server.worlds.load().iter() {
         if let Some(entity) = world.get_entity_by_uuid(uuid) {
             let base = entity.get_entity();
-            base.pos.store(position);
+            base.set_pos(position);
             base.yaw.store(yaw);
             base.pitch.store(pitch);
             base.teleport(position, Some(yaw), Some(pitch), world);

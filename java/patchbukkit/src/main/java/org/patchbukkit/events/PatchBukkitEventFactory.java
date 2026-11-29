@@ -2242,16 +2242,19 @@ public class PatchBukkitEventFactory {
                             .setNumPlayers(slpe.getNumPlayers())
                     )
                 );
-                case org.bukkit.event.entity.PlayerDeathEvent pde -> resp.setData(
-                    Event.newBuilder().setPlayerDeath(
-                        PlayerDeathEvent.newBuilder()
-                            .setDroppedExp(pde.getDroppedExp())
-                            .setKeepInventory(pde.getKeepInventory())
-                            .setDeathMessage(pde.deathMessage() != null
-                                ? GsonComponentSerializer.gson().serialize(pde.deathMessage())
-                                : "")
-                    )
-                );
+                case org.bukkit.event.entity.PlayerDeathEvent pde -> {
+                    dropPluginDeathDrops(pde);
+                    resp.setData(
+                        Event.newBuilder().setPlayerDeath(
+                            PlayerDeathEvent.newBuilder()
+                                .setDroppedExp(pde.getDroppedExp())
+                                .setKeepInventory(pde.getKeepInventory())
+                                .setDeathMessage(pde.deathMessage() != null
+                                    ? GsonComponentSerializer.gson().serialize(pde.deathMessage())
+                                    : "")
+                        )
+                    );
+                }
                 case org.bukkit.event.entity.EntityDeathEvent ede -> resp.setData(
                     Event.newBuilder().setEntityDeath(
                         EntityDeathEvent.newBuilder()
@@ -2732,6 +2735,20 @@ public class PatchBukkitEventFactory {
             } catch (Throwable ignored) {
             }
             return new Object[0];
+        }
+    }
+
+    /** The event starts with no drops (Pumpkin drops the player's own items), so whatever is in the list now was
+     *  added by a plugin (Player's Head Drop's head): drop it where the player died. */
+    private static void dropPluginDeathDrops(org.bukkit.event.entity.PlayerDeathEvent pde) {
+        org.bukkit.Location at = pde.getEntity().getLocation();
+        for (org.bukkit.inventory.ItemStack stack : pde.getDrops()) {
+            if (stack == null || stack.getType().isAir()) continue;
+            try {
+                at.getWorld().dropItemNaturally(at, stack);
+            } catch (Throwable t) {
+                LOGGER.log(java.util.logging.Level.WARNING, "Failed to drop a plugin's death drop", t);
+            }
         }
     }
 }

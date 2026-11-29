@@ -188,6 +188,20 @@ public final class EntityBridge {
                 LOGGER.log(Level.WARNING, "[PatchBukkit] Failed to hook CraftTextDisplay text", t);
             }
 
+            // Babies a plugin makes (StackMob's bred child calls setBaby on an entity it just spawned).
+            try {
+                byteBuddy
+                    .redefine(org.bukkit.craftbukkit.entity.CraftAgeable.class)
+                    .visit(Advice.to(OnSetAgeAdvice.class).on(
+                        ElementMatchers.named("setAge").and(ElementMatchers.takesArguments(int.class))
+                            .or(ElementMatchers.namedOneOf("setBaby", "setAdult").and(ElementMatchers.takesNoArguments()))
+                    ))
+                    .make()
+                    .load(CraftEntity.class.getClassLoader(), ClassReloadingStrategy.fromInstalledAgent());
+            } catch (Throwable t) {
+                LOGGER.log(Level.WARNING, "[PatchBukkit] Failed to hook CraftAgeable age", t);
+            }
+
             // 4. Intercept CraftLivingEntity health & damage for non-player living entities
             try {
                 remember(byteBuddy
@@ -661,6 +675,19 @@ public final class EntityBridge {
         } catch (Throwable ignored) {}
     }
 
+    /** Growth age from Paper's mirror to Pumpkin's mob, which is what players see (baby or adult). */
+    public static void pushAgeToPumpkin(org.bukkit.craftbukkit.entity.CraftAgeable ageable) {
+        if (ageable == null || !NativeFastPathFfi.isInitialized()) return;
+        var handle = ageable.getHandle();
+        if (handle == null) return;
+        try {
+            NativeBridgeFfi.setEntityAge(patchbukkit.entity.SetEntityAgeRequest.newBuilder()
+                .setUuid(BridgeUtils.convertUuid(handle.getUUID()))
+                .setAge(handle.getAge())
+                .build());
+        } catch (Throwable ignored) {}
+    }
+
     /** Text, billboard and view range of a text display, read from Paper's entity, to Pumpkin's copy. */
     public static void pushDisplayTextToPumpkin(org.bukkit.craftbukkit.entity.CraftTextDisplay display) {
         if (display == null || !NativeFastPathFfi.isInitialized()) return;
@@ -917,6 +944,13 @@ public final class EntityBridge {
         @Advice.OnMethodExit
         public static void onExit(@Advice.This CraftEntity craftEntity) {
             EntityBridge.pushPersistenceToPumpkin(craftEntity);
+        }
+    }
+
+    public static final class OnSetAgeAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.This org.bukkit.craftbukkit.entity.CraftAgeable ageable) {
+            EntityBridge.pushAgeToPumpkin(ageable);
         }
     }
 
