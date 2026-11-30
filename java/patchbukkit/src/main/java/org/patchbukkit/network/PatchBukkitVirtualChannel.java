@@ -337,6 +337,14 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
                     promise.setSuccess();
                     return;
                 }
+                // Same for the respawn packet of a world change: Pumpkin sends its own when it moves the player, and
+                // the chunks of the old world it sends until then do not fit the new world's height on the client.
+                // Paper sends it while the player is still in the old level; a same-level one (skin refresh) passes.
+                if (msg instanceof net.minecraft.network.protocol.game.ClientboundRespawnPacket respawn && !forwardingFromPumpkin.get()
+                    && VirtualChannelManager.getInstance().isInOtherLevel(playerUuid, respawn.commonPlayerSpawnInfo().dimension())) {
+                    promise.setSuccess();
+                    return;
+                }
                 ctx.write(msg, promise);
             }
         });

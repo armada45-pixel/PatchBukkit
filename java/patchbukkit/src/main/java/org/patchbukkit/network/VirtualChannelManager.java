@@ -705,6 +705,12 @@ public final class VirtualChannelManager {
         }
     }
 
+    /** Whether the player's Paper level is known and not {@code dimension}. */
+    boolean isInOtherLevel(UUID uuid, net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+        net.minecraft.server.level.ServerPlayer sp = serverPlayers.get(uuid);
+        return sp != null && sp.level().dimension() != dimension;
+    }
+
     private static volatile net.minecraft.network.ProtocolInfo<net.minecraft.network.protocol.game.ClientGamePacketListener> clientboundProtocol;
 
     public static net.minecraft.network.ProtocolInfo<net.minecraft.network.protocol.game.ClientGamePacketListener> getClientboundProtocol() {
