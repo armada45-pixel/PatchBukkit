@@ -70,6 +70,15 @@ public final class CommandBridge {
             ))
         );
 
+        BridgePatcher.register(
+            net.minecraft.commands.Commands.class,
+            "CommandBridge",
+            builder -> builder.visit(Advice.to(SkipSendCommandsAdvice.class).on(
+                ElementMatchers.named("sendCommands")
+                    .and(ElementMatchers.takesArguments(net.minecraft.server.level.ServerPlayer.class))
+            ))
+        );
+
         BridgePatcher.registerByName(
             "io.papermc.paper.command.brigadier.bukkit.BukkitBrigForwardingMap",
             "CommandBridge",
@@ -131,6 +140,18 @@ public final class CommandBridge {
             if (command != null && label != null) {
                 CommandBridge.onSimpleCommandMapRegister(map, label, fallbackPrefix, command);
             }
+        }
+    }
+
+    /**
+     * Pumpkin sends players its own command tree. Paper's sendCommands builds a per-player tree copy on its async
+     * pool and queues the send on the server thread, which the headless server never drains: every call left one
+     * whole tree in the queue (lobby heap full after ~150 joins). Skip it.
+     */
+    public static class SkipSendCommandsAdvice {
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
+        public static boolean onEnter() {
+            return true;
         }
     }
 

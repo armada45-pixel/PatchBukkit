@@ -146,7 +146,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 clear_join_message: false,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerJoin(ev) = ev_data {
                         if ev.clear_join_message {
@@ -171,7 +171,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 clear_leave_message: false,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerLeave(ev) = ev_data {
                         if ev.clear_leave_message {
@@ -202,7 +202,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 })
             };
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerLogin(ev) = ev_data
                         && !ev.kick_message.is_empty()
@@ -231,7 +231,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     .collect(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     match ev_data {
                         Data::PlayerChat(ev) => data.message = ev.message,
@@ -286,7 +286,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 })
             };
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerMove(ev) = ev_data {
                         let to = (ev.to_x, ev.to_y, ev.to_z);
@@ -338,7 +338,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 })
             };
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerTeleport(ev) = ev_data {
                         data.to_position = (ev.to_x, ev.to_y, ev.to_z);
@@ -364,7 +364,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 pitch: data.pitch,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerChangeWorld(ev) = ev_data {
                         data.position = (ev.pos_x, ev.pos_y, ev.pos_z);
@@ -434,7 +434,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_slot: u32::from(data.new_slot),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_item_held(data);
@@ -460,7 +460,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_gamemode: format!("{:?}", data.new_gamemode),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_gamemode_change(data);
@@ -500,7 +500,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 exp_to_drop: data.exp_to_drop,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_fish(data);
@@ -518,7 +518,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 hatching_type: data.hatching_type.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_egg_throw(data);
@@ -534,7 +534,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 action: format!("{:?}", data.action),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_interact_unknown_entity(data);
@@ -554,7 +554,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 sneaking: data.sneaking,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_interact_entity(data);
@@ -579,7 +579,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block: data.block.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_interact(data);
@@ -594,7 +594,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_sneaking: data.is_sneaking,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_toggle_sneak(data);
@@ -609,7 +609,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_flying: data.is_flying,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_toggle_flight(data);
@@ -624,7 +624,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_sprinting: data.is_sprinting,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_toggle_sprint(data);
@@ -660,9 +660,13 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     .map(|i| i32::from(i.get_count()))
                     .unwrap_or(0),
                 hotbar_button: data.hotbar_button,
+                window_type: data
+                    .window_type
+                    .map(|w| format!("{w:?}").trim_start_matches("Screen::").to_string())
+                    .unwrap_or_default(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_inventory_click(data);
@@ -691,7 +695,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_current: data.new_current,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::BlockRedstone(ev) = ev_data {
                         data.new_current = ev.new_current;
@@ -716,7 +720,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 drop: data.should_drop,
             });
             if let Some(resp) = dispatch_event(proto_data, data.player.as_ref()) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::BlockBreak(ev) = ev_data {
                         data.exp = ev.exp;
@@ -741,7 +745,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.block_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_burn(data);
@@ -758,7 +762,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block: data.block.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::BlockCanBuild(ev) = ev_data {
                         data.buildable = ev.buildable;
@@ -784,7 +788,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.block_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::BlockGrow(ev) = ev_data
                         && ev.new_state_id > 0
@@ -811,7 +815,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 can_build: data.can_build,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::BlockPlace(ev) = ev_data {
                         data.can_build = ev.can_build;
@@ -832,7 +836,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 payload: data.payload.clone().unwrap_or_default(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_dialog_click_action(data);
@@ -846,7 +850,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: wit_player_proto_uuid(&data.player),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_dialog_show(data);
@@ -860,7 +864,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: wit_player_proto_uuid(&data.player),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_dialog_clear(data);
@@ -885,7 +889,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 command: data.command.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::ServerCommand(ev) = ev_data
                         && !ev.command.is_empty()
@@ -960,7 +964,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 sender: data.sender.to_json(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::ServerBroadcast(ev) = ev_data {
                         if !ev.message.is_empty() {
@@ -998,7 +1002,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: None,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::TabComplete(ev) = ev_data {
                         data.completions = ev.completions;
@@ -1017,7 +1021,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 plugin_name: data.plugin_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_plugin_enable(&data);
@@ -1031,7 +1035,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 plugin_name: data.plugin_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_plugin_disable(&data);
@@ -1045,7 +1049,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 service_name: data.service_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_service_register(&data);
@@ -1059,7 +1063,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 service_name: data.service_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_service_unregister(&data);
@@ -1087,7 +1091,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                         payload: data.raw_payload.clone(),
                     });
                     if let Some(resp) = dispatch_event_with_meta(proto_data, Some(meta)) {
-                        data.cancelled = resp.cancelled;
+                        data.cancelled |= resp.cancelled;
                     }
                 }
             }
@@ -1121,7 +1125,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                         payload: data.raw_payload.clone(),
                     });
                     if let Some(resp) = dispatch_event_with_meta(proto_data, Some(meta)) {
-                        data.cancelled = resp.cancelled;
+                        data.cancelled |= resp.cancelled;
                     }
                 }
             }
@@ -1139,7 +1143,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 chunk_z: data.chunk_z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_chunk_load(data);
@@ -1155,7 +1159,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 chunk_z: data.chunk_z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_chunk_save(data);
@@ -1171,7 +1175,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 chunk_z: data.chunk_z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_chunk_send(data);
@@ -1187,7 +1191,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 damage_type: crate::wit::damage_type_to_name(data.damage_type).to_string(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::EntityDamage(ev) = ev_data {
                         data.damage = ev.damage;
@@ -1229,7 +1233,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 clear_death_message: false,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerDeath(ev) = ev_data {
                         data.dropped_exp = ev.dropped_exp;
@@ -1259,7 +1263,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 world_uuid: wit_world_proto_uuid(&data.target_world),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_spawn(data);
@@ -1274,7 +1278,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 duration_secs: data.duration_secs,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_combust(data);
@@ -1289,7 +1293,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 amount: data.amount,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::EntityRegainHealth(ev) = ev_data {
                         data.amount = ev.amount;
@@ -1309,7 +1313,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 amount: data.amount,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::EntityAirChange(ev) = ev_data {
                         data.amount = ev.amount;
@@ -1331,7 +1335,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 experience: data.experience,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::EntityBreed(ev) = ev_data {
                         data.experience = ev.experience;
@@ -1351,7 +1355,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 dismounted_id: data.dismounted_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_dismount(data);
@@ -1367,7 +1371,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: data.player.as_ref().and_then(wit_player_proto_uuid),
             });
             if let Some(resp) = dispatch_event(proto_data, data.player.as_ref()) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_dye(data);
@@ -1382,7 +1386,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 ticks_in_love: data.ticks_in_love,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_enter_love_mode(data);
@@ -1400,7 +1404,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 yield_rate: data.yield_rate,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_explode(data);
@@ -1415,7 +1419,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 mount_id: data.mounted_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_mount(data);
@@ -1431,7 +1435,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 count: u32::from(data.count),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_pickup_item(&data);
@@ -1448,7 +1452,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 portal_pos_z: data.portal_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_portal(data);
@@ -1462,7 +1466,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_id: data.entity_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_resurrect(data);
@@ -1478,7 +1482,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 force: data.force,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_shoot_bow(&data);
@@ -1493,7 +1497,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 owner_uuid: wit_player_proto_uuid(&data.owner),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.owner)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_tame(data);
@@ -1509,7 +1513,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 reason: format!("{:?}", data.reason),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_target(data);
@@ -1529,7 +1533,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 to_position_z: data.to_position.2,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_teleport(data);
@@ -1544,7 +1548,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_gliding: data.is_gliding,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_toggle_glide(data);
@@ -1560,7 +1564,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 transform_reason: data.transform_reason.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_transform(&data);
@@ -1575,7 +1579,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_name: data.item_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_item_consume(data);
@@ -1591,7 +1595,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 damage: data.damage,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerItemDamage(ev) = ev_data {
                         data.damage = ev.damage;
@@ -1612,7 +1616,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 count: u32::from(data.count),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_drop_item(data);
@@ -1629,7 +1633,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 bed_pos_z: data.bed_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_bed_enter(data);
@@ -1659,7 +1663,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 bucket: data.bucket.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_bucket_empty(data);
@@ -1677,7 +1681,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 bucket: data.bucket.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_bucket_fill(data);
@@ -1696,7 +1700,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 insta_break: data.insta_break,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_damage(data);
@@ -1714,7 +1718,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: None,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_ignite(data);
@@ -1734,7 +1738,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block: String::new(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_from_to(data);
@@ -1751,7 +1755,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block: String::new(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_form(data);
@@ -1768,7 +1772,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block: String::new(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_fade(data);
@@ -1785,7 +1789,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_name: data.item_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_dispense(&data);
@@ -1802,7 +1806,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 yield_rate: data.yield_rate,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_explode(data);
@@ -1821,7 +1825,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 changed_pos_z: data.changed_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_physics(data);
@@ -1838,10 +1842,10 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 direction: data.direction.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
-                let _ = event.set_block_piston_extend(&data);
+                let _ = event.set_block_piston_extend(data);
             }
         }
         WitEventType::BlockPistonRetract => {
@@ -1855,10 +1859,10 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 direction: data.direction.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
-                let _ = event.set_block_piston_retract(&data);
+                let _ = event.set_block_piston_retract(data);
             }
         }
         WitEventType::NotePlay => {
@@ -1873,7 +1877,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 note: u32::from(data.note),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_note_play(&data);
@@ -1891,7 +1895,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 lines: data.lines.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::SignChange(ev) = ev_data
                         && !ev.lines.is_empty()
@@ -1914,7 +1918,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.block_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_sponge_absorb(data);
@@ -1931,7 +1935,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 prime_reason: data.prime_reason.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_tnt_prime(&data);
@@ -1946,7 +1950,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 to_weather_state: data.to_weather_state,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_weather_change(data);
@@ -1961,7 +1965,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 to_thunder_state: data.to_thunder_state,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_thunder_change(data);
@@ -1984,7 +1988,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 world_uuid: wit_world_proto_uuid(&data.target_world),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_world_unload(data);
@@ -2002,7 +2006,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_async_structure_generate(&data);
@@ -2020,7 +2024,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_async_structure_spawn(&data);
@@ -2035,7 +2039,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 chunk_z: data.chunk_z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_chunk_populate(data);
@@ -2050,7 +2054,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 chunk_z: data.chunk_z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_chunk_unload(data);
@@ -2066,7 +2070,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_count: i64::from(data.entity_count),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entities_load(data);
@@ -2082,7 +2086,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_count: i64::from(data.entity_count),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entities_unload(data);
@@ -2099,7 +2103,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 pos_z: data.pos.2,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_generic_game(&data);
@@ -2113,7 +2117,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 loot_table: data.loot_table.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_loot_generate(&data);
@@ -2130,7 +2134,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 portal_type: data.portal_type.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_portal_create(&data);
@@ -2148,7 +2152,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 bone_meal: data.bone_meal,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_structure_grow(&data);
@@ -2162,7 +2166,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 skip_amount: data.skip_amount,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_time_skip(data);
@@ -2185,7 +2189,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 world_name: data.world_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_world_save(&data);
@@ -2199,7 +2203,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: wit_player_proto_uuid(&data.player),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_inventory_open(data);
@@ -2213,7 +2217,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: wit_player_proto_uuid(&data.player),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_inventory_drag(data);
@@ -2228,7 +2232,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 recipe_id: data.recipe_id.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_craft_item(data);
@@ -2246,7 +2250,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 result_item: data.result_item.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_furnace_smelt(&data);
@@ -2263,7 +2267,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 fuel_level: u32::from(data.fuel_level),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_brew(data);
@@ -2280,7 +2284,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 fuel_power: u32::from(data.fuel_power),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::BrewingStandFuel(ev) = ev_data {
                         data.fuel_power = ev.fuel_power.min(u32::from(u16::MAX)) as u16;
@@ -2303,7 +2307,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 burn_time: data.burn_time,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_furnace_burn(&data);
@@ -2336,7 +2340,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 cooking_time: data.cooking_time,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_furnace_start_smelt(&data);
@@ -2355,7 +2359,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 search_pos_z: data.search_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_hopper_inventory_search(data);
@@ -2372,7 +2376,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_count: u32::from(data.item_count),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_inventory_creative(data);
@@ -2386,7 +2390,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: wit_player_proto_uuid(&data.player),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_inventory_interact(data);
@@ -2407,10 +2411,10 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_amount: data.item_amount,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
-                let _ = event.set_inventory_move_item(&data);
+                let _ = event.set_inventory_move_item(data);
             }
         }
         WitEventType::InventoryPickupItem => {
@@ -2425,7 +2429,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_id: data.item_id.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_inventory_pickup_item(&data);
@@ -2471,7 +2475,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 recipe_id: data.recipe_id.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_prepare_item_craft(data);
@@ -2496,7 +2500,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 recipe_id: data.recipe_id.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_smith_item(data);
@@ -2511,7 +2515,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 slot_index: u32::from(data.slot_index),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_trade_select(data);
@@ -2528,7 +2532,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.block_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_block_collision(data);
@@ -2542,7 +2546,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 vehicle_id: data.vehicle_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_collision(data);
@@ -2556,7 +2560,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 vehicle_id: data.vehicle_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_create(data);
@@ -2571,7 +2575,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 damage: data.damage,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_damage(data);
@@ -2585,7 +2589,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 vehicle_id: data.vehicle_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_destroy(data);
@@ -2600,7 +2604,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entered_id: data.entered_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_enter(data);
@@ -2615,7 +2619,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 collided_entity_id: data.collided_entity_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_entity_collision(data);
@@ -2630,7 +2634,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 exited_id: data.exited_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_exit(data);
@@ -2650,7 +2654,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 to_z: data.to_position.2,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_move(data);
@@ -2664,7 +2668,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 vehicle_id: data.vehicle_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vehicle_update(data);
@@ -2684,7 +2688,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 bookshelf_count: data.bookshelf_count,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_prepare_item_enchant(data);
@@ -2702,7 +2706,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 exp_level_cost: data.cost,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_enchant_item(data);
@@ -2728,7 +2732,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     .and_then(|id| resolve_entity_uuid(server, id)),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_hanging_break(data);
@@ -2743,7 +2747,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 remover_uuid: resolve_entity_uuid(server, data.remover_entity_id),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_hanging_break_by_entity(data);
@@ -2762,7 +2766,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_face: data.block_face.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, data.player.as_ref()) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_hanging_place(data);
@@ -2779,7 +2783,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 world_uuid: wit_world_proto_uuid(&data.target_world),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_bell_resonate(data);
@@ -2799,7 +2803,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     .and_then(|id| resolve_entity_uuid_in_world(&data.target_world, id)),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_bell_ring(data);
@@ -2819,7 +2823,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_count: i32::from(data.item.get_count()),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_brush(data);
@@ -2840,7 +2844,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 result_count: i32::from(data.result.get_count()),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::BlockCook(ev) = ev_data
                         && !ev.result_name.is_empty()
@@ -2889,7 +2893,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_count: i32::from(data.item.get_count()),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_dispense_armor(data);
@@ -2907,7 +2911,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 items_names: data.items.iter().map(|i| i.get_registry_key()).collect(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_dispense_loot(data);
@@ -2926,7 +2930,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 items_names: data.items.iter().map(|i| i.get_registry_key()).collect(),
             });
             if let Some(resp) = dispatch_event(proto_data, data.player.as_ref()) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_drop_item(data);
@@ -2966,7 +2970,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: data.player.as_ref().and_then(wit_player_proto_uuid),
             });
             if let Some(resp) = dispatch_event(proto_data, data.player.as_ref()) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_fertilize(data);
@@ -2981,7 +2985,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 world_uuid: wit_world_proto_uuid(&data.target_world),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_multi_place(data);
@@ -3002,7 +3006,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     .and_then(|id| resolve_entity_uuid_in_world(&data.target_world, id)),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_receive_game(data);
@@ -3025,7 +3029,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_count: i32::from(data.item.get_count()),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_shear_entity(data);
@@ -3046,7 +3050,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_state_id: i32::from(data.new_state_id),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_block_spread(data);
@@ -3064,7 +3068,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 brewing_time: data.brewing_time,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_brewing_start(data);
@@ -3085,7 +3089,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 cooking_time: data.cooking_time,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::CampfireStart(ev) = ev_data {
                         data.cooking_time = ev.cooking_time;
@@ -3113,7 +3117,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     .and_then(|id| resolve_entity_uuid_in_world(&data.target_world, id)),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_cauldron_level_change(data);
@@ -3132,7 +3136,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 result_count: i32::from(data.result.get_count()),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_crafter_craft(data);
@@ -3151,7 +3155,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_state_id: i32::from(data.new_state_id),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_block_form(data);
@@ -3169,7 +3173,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_state_id: i32::from(data.new_state_id),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_fluid_level_change(data);
@@ -3198,7 +3202,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 world_uuid: wit_world_proto_uuid(&data.target_world),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_leaves_decay(data);
@@ -3216,7 +3220,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_moisture: data.new_moisture,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::MoistureChange(ev) = ev_data {
                         data.new_moisture = ev.new_moisture;
@@ -3239,7 +3243,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 charge: data.charge,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_sculk_bloom(data);
@@ -3258,7 +3262,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_count: i32::from(data.item.get_count()),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_vault_display_item(data);
@@ -3278,7 +3282,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 spawn_reason: data.spawn_reason.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, data.player.as_ref()) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_creature_spawn(data);
@@ -3294,7 +3298,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_phase: data.new_phase.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_ender_dragon_change_phase(&data);
@@ -3311,7 +3315,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.block_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_break_door(data);
@@ -3329,7 +3333,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_block: data.new_block.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_change_block(&data);
@@ -3348,7 +3352,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 cause: data.cause.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     match ev_data {
                         Data::EntityDamageByBlock(ev) => data.damage = ev.damage,
@@ -3358,7 +3362,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 }
             }
             if blocking {
-                let _ = event.set_entity_damage_by_block(&data);
+                let _ = event.set_entity_damage_by_block(data);
             }
         }
         WitEventType::EntityDamageByEntity => {
@@ -3372,7 +3376,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 cause: data.cause.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     match ev_data {
                         Data::EntityDamageByEntity(ev) => data.damage = ev.damage,
@@ -3382,7 +3386,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 }
             }
             if blocking {
-                let _ = event.set_entity_damage_by_entity(&data);
+                let _ = event.set_entity_damage_by_entity(data);
             }
         }
         WitEventType::EntityDropItem => {
@@ -3395,7 +3399,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 count: u32::from(data.count),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_drop_item(&data);
@@ -3412,7 +3416,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.block_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_enter_block(data);
@@ -3427,7 +3431,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 exhaustion: data.exhaustion,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_exhaustion(data);
@@ -3444,7 +3448,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.block_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_interact(data);
@@ -3461,7 +3465,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 knockback_z: data.knockback.2,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::EntityKnockback(ev) = ev_data {
                         data.knockback = (ev.knockback_x, ev.knockback_y, ev.knockback_z);
@@ -3484,7 +3488,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_name: data.block_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_place(&data);
@@ -3499,7 +3503,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 pose: data.pose.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_pose_change(&data);
@@ -3516,7 +3520,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 amplifier: u32::from(data.amplifier),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_potion_effect(&data);
@@ -3531,7 +3535,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 spell: data.spell.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_spell_cast(&data);
@@ -3546,7 +3550,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 reason: data.reason.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_target_living_entity(&data);
@@ -3561,7 +3565,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 sitting: data.sitting,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_toggle_sit(data);
@@ -3576,7 +3580,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_swimming: data.is_swimming,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_toggle_swim(data);
@@ -3592,7 +3596,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 fire: data.fire,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_explosion_prime(data);
@@ -3606,7 +3610,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_id: data.entity_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_firework_explode(data);
@@ -3621,7 +3625,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 food_level: u32::from(data.food_level),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::FoodLevelChange(ev) = ev_data {
                         data.food_level = ev.food_level as u8;
@@ -3640,7 +3644,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_id: data.entity_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_item_despawn(data);
@@ -3655,7 +3659,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 target_id: data.target_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_item_merge(data);
@@ -3673,7 +3677,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_name: data.item_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_item_spawn(&data);
@@ -3690,7 +3694,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 outcome_names: data.outcome.iter().map(|i| i.get_registry_key()).collect(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_piglin_barter(data);
@@ -3708,7 +3712,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 hit_entity_id: data.hit_entity_id.unwrap_or(-1),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_projectile_hit(data);
@@ -3723,7 +3727,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 shooter_id: data.shooter_id.unwrap_or(-1),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_projectile_launch(data);
@@ -3738,7 +3742,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 dye_color: u32::from(data.dye_color),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_sheep_dye_wool(data);
@@ -3752,7 +3756,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_id: data.entity_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_sheep_regrow_wool(data);
@@ -3767,7 +3771,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 count: data.count,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_slime_split(data);
@@ -3782,7 +3786,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_shivering: data.is_shivering,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_strider_temperature_change(data);
@@ -3797,7 +3801,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 recipe_index: data.recipe_index,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_villager_acquire_trade(data);
@@ -3813,7 +3817,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 reason: data.reason.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_villager_career_change(&data);
@@ -3828,7 +3832,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 restock_quantity: data.restock_quantity,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_villager_replenish_trade(data);
@@ -3845,7 +3849,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_anger: data.new_anger,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_warden_anger_change(data);
@@ -3860,7 +3864,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 affected_entities: data.affected_entities.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_area_effect_cloud_apply(&data);
@@ -3876,7 +3880,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_amount: data.new_amount,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_arrow_body_count_change(data);
@@ -3891,7 +3895,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_awake: data.is_awake,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_bat_toggle_sleep(data);
@@ -3906,7 +3910,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 cause: data.cause.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_creeper_power(&data);
@@ -3924,7 +3928,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 duration: data.duration,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_combust_by_block(data);
@@ -3940,7 +3944,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 duration: data.duration,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_combust_by_entity(data);
@@ -3959,7 +3963,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 z: data.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::EntityKnockbackByEntity(ev) = ev_data {
                         data.force = ev.force;
@@ -3984,7 +3988,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 location_z: data.location.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_portal_enter(data);
@@ -4004,7 +4008,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 to_pos_z: data.to_pos.map(|p| p.z).unwrap_or(0),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_portal_exit(data);
@@ -4019,7 +4023,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 cause: data.cause.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_remove(&data);
@@ -4036,7 +4040,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.block_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_target_block(data);
@@ -4051,7 +4055,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 reason: data.reason.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_entity_unleash(&data);
@@ -4070,7 +4074,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 show_effect: data.show_effect,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_exp_bottle(data);
@@ -4085,7 +4089,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 power: data.power,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_horse_jump(data);
@@ -4103,7 +4107,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 potion_item: data.potion_item.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_lingering_potion_splash(&data);
@@ -4119,7 +4123,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 pig_zombie_id: data.pig_zombie_id,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_pig_zap(data);
@@ -4134,7 +4138,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_anger: data.new_anger,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_pig_zombie_anger(data);
@@ -4153,7 +4157,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 affected_entities: data.affected_entities.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_potion_splash(&data);
@@ -4170,7 +4174,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 spawner_pos_z: data.spawner_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_spawner_spawn(data);
@@ -4187,7 +4191,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 spawner_pos_z: data.spawner_pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_trial_spawner_spawn(data);
@@ -4203,7 +4207,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 reputation_change: data.reputation_change,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_villager_reputation_change(data);
@@ -4219,7 +4223,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 format: data.format.to_json(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::AsyncPlayerChat(ev) = ev_data {
                         data.message = ev.message;
@@ -4243,7 +4247,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 kick_message: data.kick_message.to_json(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::AsyncPlayerPreLogin(ev) = ev_data
                         && !ev.kick_message.is_empty()
@@ -4265,7 +4269,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 advancement_id: data.advancement_id.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_advancement_done(data);
@@ -4280,7 +4284,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 animation_type: data.animation_type.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_animation(data);
@@ -4296,7 +4300,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 slot: u32::from(data.slot),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_armor_stand_manipulate(data);
@@ -4312,7 +4316,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 bucket_item: data.bucket_item.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_bucket_entity(data);
@@ -4328,7 +4332,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 to_world_uuid: wit_world_proto_uuid(&data.to_world),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_changed_world(data);
@@ -4343,7 +4347,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 channel: data.channel.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_channel(data);
@@ -4358,7 +4362,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 command: data.command.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     match ev_data {
                         Data::PlayerCommandPreprocess(ev) if !ev.command.is_empty() => {
@@ -4387,7 +4391,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 signing: data.signing,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_edit_book(data);
@@ -4402,7 +4406,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 firework_id: data.firework_id,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_elytra_boost(data);
@@ -4417,7 +4421,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_cooldown: data.new_cooldown,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_exp_cooldown_change(data);
@@ -4439,7 +4443,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     .collect(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_harvest_block(data);
@@ -4454,7 +4458,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_id: data.entity_id,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_hide_entity(data);
@@ -4481,7 +4485,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 exp_consumed: data.exp_consumed,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_item_mend(data);
@@ -4496,7 +4500,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 reason: data.reason.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerKick(ev) = ev_data
                         && !ev.reason.is_empty()
@@ -4519,7 +4523,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 holder_id: data.holder_id,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_leash_entity(data);
@@ -4545,7 +4549,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 new_locale: data.new_locale.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_locale_change(data);
@@ -4561,7 +4565,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 name: data.name.to_json(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_name_entity(data);
@@ -4579,7 +4583,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_front: data.is_front,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_open_sign(data);
@@ -4599,7 +4603,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 to_pos_z: data.to_pos.map(|p| p.z).unwrap_or(0),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_portal(data);
@@ -4618,7 +4622,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 kick_message: data.kick_message.to_json(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerPreLogin(ev) = ev_data
                         && !ev.kick_message.is_empty()
@@ -4640,7 +4644,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 item_name: data.item_name.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_riptide(data);
@@ -4656,7 +4660,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 hand: u32::from(data.hand),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_shear_entity(data);
@@ -4671,7 +4675,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_id: data.entity_id,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_show_entity(data);
@@ -4689,7 +4693,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 forced: data.forced,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_spawn_change(data);
@@ -4705,7 +4709,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 amount: data.amount,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_statistic_increment(data);
@@ -4719,7 +4723,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 player_uuid: wit_player_proto_uuid(&data.player),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_swap_hands(data);
@@ -4738,7 +4742,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 book_count: i32::from(data.book.get_count()),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_take_lectern_book(data);
@@ -4753,7 +4757,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 entity_id: data.entity_id,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_unleash_entity(data);
@@ -4770,7 +4774,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 velocity_z: data.velocity.2,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerVelocity(ev) = ev_data {
                         data.velocity = (ev.velocity_x, ev.velocity_y, ev.velocity_z);
@@ -4790,7 +4794,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 input: data.input.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_input(data);
@@ -4809,7 +4813,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 hand: u32::from(data.hand),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_interact_at_entity(data);
@@ -4824,7 +4828,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 links: data.links.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_links_send(data);
@@ -4839,7 +4843,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 arrow_id: data.arrow_id,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_pickup_arrow(data);
@@ -4855,7 +4859,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 make_all: data.make_all,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_recipe_book_click(data);
@@ -4873,7 +4877,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     is_filtering: data.is_filtering,
                 });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_recipe_book_settings_change(data);
@@ -4888,7 +4892,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 recipe_id: data.recipe_id.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_recipe_discover(data);
@@ -4903,7 +4907,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 channel: data.channel.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_register_channel(data);
@@ -4919,7 +4923,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 status: data.status.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_resource_pack_status(data);
@@ -4936,7 +4940,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 spawn_pos_z: data.spawn_pos.2,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     if let Data::PlayerSpawnLocation(ev) = ev_data {
                         data.spawn_pos = (ev.spawn_pos_x, ev.spawn_pos_y, ev.spawn_pos_z);
@@ -4956,7 +4960,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 channel: data.channel.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_player_unregister_channel(data);
@@ -4970,7 +4974,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 victory: data.victory,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_raid_finish(data);
@@ -4987,7 +4991,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_raid_spawn_wave(data);
@@ -5001,7 +5005,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 reason: data.reason.clone(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_raid_stop(&data);
@@ -5017,7 +5021,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 block_z: data.pos.z,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_raid_trigger(data);
@@ -5034,7 +5038,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 is_effect: data.is_effect,
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
-                data.cancelled = resp.cancelled;
+                data.cancelled |= resp.cancelled;
             }
             if blocking {
                 let _ = event.set_lightning_strike(data);

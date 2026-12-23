@@ -152,6 +152,8 @@ public final class PlayerBridge {
 
             // 2. Hook CraftPlayer
             BridgePatcher.register(CraftPlayer.class, "PlayerBridge", builder -> builder
+                // CraftPlayer overrides teleport0 without calling CraftEntity's, so hook it here too.
+                .visit(Advice.to(EntityBridge.OnTeleportAdvice.class).on(ElementMatchers.named("teleport0")))
                 .visit(Advice.to(OnPlayerGetHealthAdvice.class).on(
                     ElementMatchers.named("getHealth").and(ElementMatchers.takesNoArguments())
                 ))
@@ -461,6 +463,20 @@ public final class PlayerBridge {
 
     // ---- GameMode / Exp / Abilities / Pose / Op ----
 
+    private static final java.lang.reflect.Method SET_GAME_MODE = setGameModeMethod();
+
+    private static java.lang.reflect.Method setGameModeMethod() {
+        try {
+            var m = net.minecraft.server.level.ServerPlayerGameMode.class
+                .getDeclaredMethod("setGameModeForPlayer", GameType.class, GameType.class);
+            m.setAccessible(true);
+            return m;
+        } catch (Throwable t) {
+            Logger.getLogger("PatchBukkit").log(Level.WARNING, "ServerPlayerGameMode.setGameModeForPlayer not found", t);
+            return null;
+        }
+    }
+
     public static void syncGameModeFromPumpkin(CraftHumanEntity human) {
         if (human == null || !NativeFastPathFfi.isInitialized() || SYNCING.get()) return;
         if (!(human.getHandle() instanceof ServerPlayer sp)) return;
@@ -469,7 +485,11 @@ public final class PlayerBridge {
             GetGamemodeResponse res = NativeBridgeFfi.getGamemode(BridgeUtils.convertUuid(sp.getUUID()));
             if (res != null) {
                 GameType gt = GameType.byId(res.getGamemode());
-                sp.gameMode.changeGameModeForPlayer(gt);
+                GameType current = sp.gameMode.getGameModeForPlayer();
+                // Mirror Pumpkin's mode without changeGameModeForPlayer: that fires PlayerGameModeChangeEvent from
+                // inside a getter (LuckPerms calls getGameMode within its cache compute -> "Recursive update").
+                // Pumpkin already fired the real event through the bridge when the mode changed.
+                if (gt != current && SET_GAME_MODE != null) SET_GAME_MODE.invoke(sp.gameMode, gt, current);
             }
         } catch (Throwable ignored) {
         } finally {

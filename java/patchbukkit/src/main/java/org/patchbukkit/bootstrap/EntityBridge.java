@@ -155,6 +155,9 @@ public final class EntityBridge {
             // 3. Intercept CraftEntity state, metadata, scoreboard tags, rotation, and passengers
             BridgePatcher.register(CraftEntity.class, "EntityBridge", builder -> builder
                 .visit(Advice.to(OnTeleportAdvice.class).on(ElementMatchers.named("teleport0")))
+                .visit(Advice.to(OnTeleportAsyncAdvice.class).on(
+                    ElementMatchers.named("teleportAsync").and(ElementMatchers.takesArguments(3))
+                ))
                 .visit(Advice.to(OnSetVelocityAdvice.class).on(
                     ElementMatchers.named("setVelocity").and(ElementMatchers.takesArguments(Vector.class))
                 ))
@@ -1378,6 +1381,39 @@ public final class EntityBridge {
             if (success) {
                 EntityBridge.handleEntityTeleported(craftEntity, location);
             }
+        }
+    }
+
+    /**
+     * Paper's teleportAsync waits for its own chunk system, which never loads chunks in the headless
+     * runtime, so the future never completes. Pumpkin owns the chunks: teleport right away instead.
+     */
+    public static java.util.concurrent.CompletableFuture<Boolean> teleportNow(CraftEntity entity, Location location, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause, io.papermc.paper.entity.TeleportFlag[] flags) {
+        try {
+            return java.util.concurrent.CompletableFuture.completedFuture(entity.teleport(location, cause, flags));
+        } catch (Throwable t) {
+            LOGGER.log(Level.WARNING, "[PatchBukkit] teleportAsync of " + entity.getName() + " failed", t);
+            return java.util.concurrent.CompletableFuture.completedFuture(false);
+        }
+    }
+
+    public static final class OnTeleportAsyncAdvice {
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
+        public static java.util.concurrent.CompletableFuture<Boolean> onEnter(
+            @Advice.This CraftEntity entity,
+            @Advice.Argument(0) Location location,
+            @Advice.Argument(1) org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause,
+            @Advice.Argument(2) io.papermc.paper.entity.TeleportFlag[] flags
+        ) {
+            return EntityBridge.teleportNow(entity, location, cause, flags);
+        }
+
+        @Advice.OnMethodExit
+        public static void onExit(
+            @Advice.Enter java.util.concurrent.CompletableFuture<Boolean> done,
+            @Advice.Return(readOnly = false) java.util.concurrent.CompletableFuture<Boolean> result
+        ) {
+            if (done != null) result = done;
         }
     }
 

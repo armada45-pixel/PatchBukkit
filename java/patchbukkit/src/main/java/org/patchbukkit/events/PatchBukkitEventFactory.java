@@ -127,6 +127,8 @@ public class PatchBukkitEventFactory {
             dispatchPaperPlayerConnectionValidateLoginEvent(apple, pluginName);
         } else if (event instanceof org.bukkit.event.player.PlayerPreLoginEvent pple) {
             dispatchPaperPlayerConnectionValidateLoginEvent(pple, pluginName);
+        } else if (event instanceof org.bukkit.event.entity.EntityPickupItemEvent epie) {
+            dispatchPlayerPickupItemEvent(epie, pluginName);
         }
         Runnable unhide = event instanceof org.bukkit.event.player.PlayerLoginEvent ple
             ? org.patchbukkit.network.VirtualChannelManager.getInstance().hideFromPlayerList(ple.getPlayer().getUniqueId())
@@ -146,6 +148,9 @@ public class PatchBukkitEventFactory {
         } finally {
             if (unhide != null) unhide.run();
         }
+        // Before Pumpkin acts on the event (e.g. uses up the placed block), so the tick flush
+        // cannot later overwrite that with the stack a listener changed in place.
+        org.patchbukkit.bootstrap.InventoryBridge.flushInPlaceChanges();
         if (event instanceof org.bukkit.event.player.PlayerQuitEvent pqe) {
             org.patchbukkit.network.VirtualChannelManager.getInstance().removePlayer(pqe.getPlayer().getUniqueId());
         } else if (event instanceof org.bukkit.event.player.PlayerLoginEvent
@@ -169,6 +174,67 @@ public class PatchBukkitEventFactory {
                 }
             }
         }
+    }
+
+    /**
+     * View for a click. Pumpkin opens chests, furnaces etc. itself, so Paper still holds the player's own
+     * 46-slot view and raw slots of a bigger screen threw IndexOutOfBounds in getCurrentItem/getClickedInventory.
+     * Builds a Paper view of the screen Pumpkin has open instead (never opened, no packet). shortcut: its top
+     * inventory is empty (the items live in Pumpkin); sync it from Pumpkin when a plugin needs the contents.
+     */
+    public static org.bukkit.inventory.InventoryView clickView(Player player, String windowType) {
+        org.bukkit.inventory.InventoryView view = player.getOpenInventory();
+        if (windowType.isEmpty() || view.getTopInventory().getType() != org.bukkit.event.inventory.InventoryType.CRAFTING) {
+            return view; // the player's own inventory, or a view a plugin opened through Paper
+        }
+        // Pumpkin's WindowType Debug name -> menu key: Generic9x6 -> generic_9x6, BlastFurnace -> blast_furnace
+        String key = windowType.replaceAll("(?<=[a-z]{2})(?=[A-Z0-9])", "_").toLowerCase(java.util.Locale.ROOT);
+        try {
+            org.bukkit.inventory.MenuType menu = org.bukkit.Registry.MENU.get(org.bukkit.NamespacedKey.minecraft(key));
+            return menu == null ? view : menu.typed().create(player);
+        } catch (Throwable t) {
+            LOGGER.log(java.util.logging.Level.FINE, "No Paper view for Pumpkin window " + windowType, t);
+            return view;
+        }
+    }
+
+    /**
+     * The generic factory gave plugins a pig as the item and STONE as the stack, so plugins that check the item
+     * (EssentialsAntiBuild pickup meta-permissions, WorldGuard) judged the wrong thing. Build a real {@code Item} instead.
+     * shortcut: it stands at the picker with an id of its own; Pumpkin's event does not carry the item entity.
+     * Null (nothing fired) for XP orbs, arrows and tridents: Paper fires no EntityPickupItemEvent for those.
+     */
+    @Nullable
+    private static org.bukkit.event.entity.EntityPickupItemEvent entityPickupItem(patchbukkit.events.EntityPickupItemEvent ev) {
+        org.bukkit.Material mat = org.bukkit.Material.matchMaterial(ev.getItemName());
+        if (mat == null || mat.isAir() || !mat.isItem()) return null;
+        if (!(getEntity(ev.getEntityId()) instanceof org.bukkit.entity.LivingEntity picker)) return null;
+        var level = ((org.bukkit.craftbukkit.CraftWorld) picker.getWorld()).getHandle();
+        var at = picker.getLocation();
+        var nms = new net.minecraft.world.entity.item.ItemEntity(level, at.getX(), at.getY(), at.getZ(),
+            org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new ItemStack(mat, Math.max(1, ev.getCount()))));
+        // shortcut: remaining is always 0 (Pumpkin fires before it knows how much fits); plugins that read it get 0.
+        return new org.bukkit.event.entity.EntityPickupItemEvent(picker, (org.bukkit.entity.Item) nms.getBukkitEntity(), 0);
+    }
+
+    /** Paper fires the deprecated PlayerPickupItemEvent first and carries its cancel into EntityPickupItemEvent. */
+    @SuppressWarnings("deprecation")
+    private static void dispatchPlayerPickupItemEvent(org.bukkit.event.entity.EntityPickupItemEvent epie, String pluginName) {
+        if (!(epie.getEntity() instanceof Player player)) return;
+        org.bukkit.plugin.RegisteredListener[] listeners =
+            org.bukkit.event.player.PlayerPickupItemEvent.getHandlerList().getRegisteredListeners();
+        if (listeners.length == 0) return;
+        var playerEvent = new org.bukkit.event.player.PlayerPickupItemEvent(player, epie.getItem(), epie.getRemaining());
+        for (org.bukkit.plugin.RegisteredListener listener : listeners) {
+            if (pluginName != null && !pluginName.isEmpty() && !listener.getPlugin().getName().equals(pluginName)) continue;
+            if (!listener.getPlugin().isEnabled()) continue;
+            try {
+                listener.callEvent(playerEvent);
+            } catch (Throwable ex) {
+                LOGGER.log(Level.SEVERE, "Could not pass event PlayerPickupItemEvent to " + listener.getPlugin().getName(), ex);
+            }
+        }
+        if (playerEvent.isCancelled()) epie.setCancelled(true);
     }
 
     private static void dispatchPaperAsyncChatEvent(
@@ -1082,7 +1148,7 @@ public class PatchBukkitEventFactory {
                 var ev = event.getInventoryClick();
                 Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
                 if (player == null) yield null;
-                org.bukkit.inventory.InventoryView view = player.getOpenInventory();
+                org.bukkit.inventory.InventoryView view = clickView(player, ev.getWindowType());
                 int rawSlot = ev.getRawSlot();
                 org.bukkit.event.inventory.InventoryType.SlotType slotType;
                 try {
@@ -1838,7 +1904,7 @@ public class PatchBukkitEventFactory {
             }
             case ENTITY_PICKUP_ITEM -> {
                 var ev = event.getEntityPickupItem();
-                yield createGenericBukkitEvent("org.bukkit.event.entity.EntityPickupItemEvent", ev);
+                yield entityPickupItem(ev);
             }
             case ENTITY_PLACE -> {
                 var ev = event.getEntityPlace();

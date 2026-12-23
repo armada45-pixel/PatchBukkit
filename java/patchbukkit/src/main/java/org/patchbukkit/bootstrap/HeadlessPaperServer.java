@@ -126,6 +126,16 @@ public final class HeadlessPaperServer {
                 .method(ElementMatchers.named("isTickThread"))
                 .intercept(MethodDelegation.to(TickThreadInterceptor.class))
         );
+        // Packet handlers called from Bukkit code (openInventory -> handleContainerClose) check isSameThread, which
+        // compares against the thread captured at startup. On any other thread the packet goes to a queue the headless
+        // server never drains and RunningOnDifferentThreadException is thrown: answer like isTickThread instead.
+        BridgePatcher.register(
+            net.minecraft.network.PacketProcessor.class,
+            "HeadlessPaperServer",
+            builder -> builder
+                .method(ElementMatchers.named("isSameThread"))
+                .intercept(MethodDelegation.to(TickThreadInterceptor.class))
+        );
     }
 
     private static boolean isInternalHostVmArg(String arg) {
