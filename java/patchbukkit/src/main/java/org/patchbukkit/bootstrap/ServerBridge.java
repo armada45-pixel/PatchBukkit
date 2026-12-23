@@ -214,6 +214,7 @@ public final class ServerBridge {
 
             // 5. Hook DedicatedServer and MinecraftServer shutdown/init in headless mode
             BridgePatcher.register(MinecraftServer.class, "ServerBridge", builder -> builder
+                .visit(Advice.to(SkipInitialSpawnAdvice.class).on(ElementMatchers.named("setInitialSpawn")))
                 .visit(Advice.to(HaltAdvice.class).on(
                     ElementMatchers.named("halt")
                         .and(ElementMatchers.takesArguments(boolean.class, boolean.class))
@@ -827,6 +828,18 @@ public final class ServerBridge {
     }
 
     // ---- Advice classes ----
+
+    /**
+     * Paper looks for a spawn point block by block in every world a plugin creates, on every boot because the headless
+     * server never saves it as initialized. Reading Pumpkin's nether that way takes minutes. Pumpkin owns the spawn
+     * (CraftWorld.getSpawnLocation is bridged), so skip the search.
+     */
+    public static final class SkipInitialSpawnAdvice {
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
+        public static boolean onEnter() {
+            return true;
+        }
+    }
 
     public static final class OnSyncServerInfoAdvice {
         @Advice.OnMethodEnter
