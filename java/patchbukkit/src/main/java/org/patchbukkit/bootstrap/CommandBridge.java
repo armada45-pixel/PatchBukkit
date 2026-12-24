@@ -307,11 +307,14 @@ public final class CommandBridge {
         if (clean.startsWith("minecraft:") || clean.startsWith("bukkit:") || clean.startsWith("spigot:") || clean.startsWith("paper:")) {
             return;
         }
+        // Namespaced labels (essentials:give) are mirrored as their own commands, like on Paper.
         String targetName = clean;
-        if (clean.contains(":")) {
-            return;
-        }
         if (!REGISTERED_COMMANDS.add(targetName)) return;
+        // A namespaced label must not take the plain aliases: it is mirrored first, so it would claim `/cg` and the
+        // plugin would get the label `commandgui:commandgui` for `/cg`. Its namespaced aliases have their own entries.
+        if (targetName.contains(":")) {
+            aliases = Collections.emptyList();
+        }
         if (aliases != null) {
             for (String alias : aliases) {
                 if (alias != null && !alias.isBlank()) {
@@ -501,23 +504,8 @@ public final class CommandBridge {
             String fullWithSlash = rawMsg.startsWith("/") ? rawMsg : ("/" + rawMsg);
             String cmdWithoutSlash = fullWithSlash.substring(1).trim();
 
-            if (sender instanceof org.bukkit.entity.Player player) {
-                try {
-                    org.bukkit.event.player.PlayerCommandPreprocessEvent event =
-                        new org.bukkit.event.player.PlayerCommandPreprocessEvent(player, fullWithSlash);
-                    org.bukkit.Bukkit.getPluginManager().callEvent(event);
-                    if (event.isCancelled()) {
-                        LOGGER.info("[PatchBukkit] PlayerCommandPreprocessEvent was cancelled (handled by plugin) for: " + commandLabel(fullWithSlash));
-                        return true;
-                    }
-                    if (event.getMessage() != null && !event.getMessage().equals(fullWithSlash)) {
-                        fullWithSlash = event.getMessage().trim();
-                        cmdWithoutSlash = fullWithSlash.startsWith("/") ? fullWithSlash.substring(1).trim() : fullWithSlash;
-                    }
-                } catch (Throwable t) {
-                    LOGGER.log(Level.WARNING, "[PatchBukkit] Error firing PlayerCommandPreprocessEvent for: " + commandLabel(fullWithSlash), redacted(t));
-                }
-            } else if (sender != null) {
+            // A player's PlayerCommandPreprocessEvent already ran: Pumpkin fires it for every command it receives.
+            if (sender != null && !(sender instanceof org.bukkit.entity.Player)) {
                 try {
                     org.bukkit.event.server.ServerCommandEvent event =
                         new org.bukkit.event.server.ServerCommandEvent(sender, cmdWithoutSlash);

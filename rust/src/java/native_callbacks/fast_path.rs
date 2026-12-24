@@ -91,7 +91,7 @@ pub fn try_dispatch_packet_upcall(
 }
 
 /// Like [`try_dispatch_packet_upcall`] but returns the Java result: for outbound packets `1`
-/// means the Java pipeline took ownership and will write the packet out itself, in order.
+/// means the Java pipeline took ownership and wrote what goes out itself, `2` the same for a chunk batch packet.
 /// `None` if the upcall stub is not registered.
 pub fn try_dispatch_packet_upcall_result(
     player_uuid: uuid::Uuid,
@@ -158,6 +158,7 @@ pub extern "C" fn ffi_fast_set_block_state_id(
     state_id: i32,
     apply_physics: i32,
 ) -> i32 {
+    let _call = crate::java::jvm::worker::enter_host_call();
     if !(0..=65535).contains(&state_id) {
         return 0;
     }
@@ -193,6 +194,7 @@ pub extern "C" fn ffi_fast_teleport_entity(
     yaw: f32,
     pitch: f32,
 ) -> i32 {
+    let _call = crate::java::jvm::worker::enter_host_call();
     let Some(ctx) = CALLBACK_CONTEXT.get() else {
         return 0;
     };
@@ -245,6 +247,7 @@ pub extern "C" fn ffi_fast_set_entity_velocity(
     vy: f64,
     vz: f64,
 ) -> i32 {
+    let _call = crate::java::jvm::worker::enter_host_call();
     let velocity = (vx, vy, vz);
     let entity_uuid = uuid::Uuid::from_u64_pair(entity_msb as u64, entity_lsb as u64);
 
@@ -350,9 +353,7 @@ pub unsafe extern "C" fn ffi_fast_send_raw_packet(
     let player_uuid = uuid::Uuid::from_u64_pair(player_msb as u64, player_lsb as u64);
 
     if let Some(()) = with_player_uuid(player_uuid, |player| {
-        if let Some(java_player) = player.as_java() {
-            java_player.send_raw_packet_data_unobserved(slice);
-        }
+        crate::java::native_callbacks::utils::send_framed_packet(player, player_uuid, slice);
     }) {
         1
     } else {
@@ -369,6 +370,7 @@ pub extern "C" fn ffi_fast_load_chunk(
     chunk_z: i32,
     generate: i32,
 ) -> i32 {
+    let _call = crate::java::jvm::worker::enter_host_call();
     let Some(world) = find_world_by_pair(world_msb, world_lsb) else {
         return 0;
     };

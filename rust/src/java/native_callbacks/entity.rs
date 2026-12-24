@@ -932,9 +932,8 @@ pub fn ffi_native_bridge_send_game_event_impl(request: SendGameEventRequest) -> 
 
 pub fn ffi_native_bridge_send_raw_packet_impl(request: SendRawPacketRequest) -> Option<()> {
     with_player(request.uuid.as_ref(), |player| {
-        if let Some(java) = player.as_java() {
-            java.send_raw_packet_data_unobserved(&request.payload);
-        }
+        let uuid = crate::wit::from_wit_uuid(player.get_id());
+        crate::java::native_callbacks::utils::send_framed_packet(player, uuid, &request.payload);
     })
 }
 

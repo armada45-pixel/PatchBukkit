@@ -67,21 +67,20 @@ public class PatchBukkitEventFactory {
             }
         }
 
-        synchronized (org.patchbukkit.bootstrap.SchedulerBridge.class) {
-            Boolean prevThreadState = org.patchbukkit.bootstrap.HeadlessPaperServer.enterPrimaryThread();
-            try {
-                org.bukkit.event.Event event = createEvent(protoEvent);
-                if (event == null) {
-                    return FireEventResponse.newBuilder().setCancelled(false).build().toByteArray();
-                }
-                if (event.isAsynchronous()) {
-                    org.patchbukkit.bootstrap.HeadlessPaperServer.enterAsyncThread();
-                }
-                dispatchEventListeners(event, pluginName);
-                return toFireEventResponse(event);
-            } finally {
-                org.patchbukkit.bootstrap.HeadlessPaperServer.restoreThreadState(prevThreadState);
+        // Rust holds the primary lock here. No Java monitor: an event nested in a native call runs on another thread.
+        Boolean prevThreadState = org.patchbukkit.bootstrap.HeadlessPaperServer.enterPrimaryThread();
+        try {
+            org.bukkit.event.Event event = createEvent(protoEvent);
+            if (event == null) {
+                return FireEventResponse.newBuilder().setCancelled(false).build().toByteArray();
             }
+            if (event.isAsynchronous()) {
+                org.patchbukkit.bootstrap.HeadlessPaperServer.enterAsyncThread();
+            }
+            dispatchEventListeners(event, pluginName);
+            return toFireEventResponse(event);
+        } finally {
+            org.patchbukkit.bootstrap.HeadlessPaperServer.restoreThreadState(prevThreadState);
         }
     }
 
@@ -797,7 +796,19 @@ public class PatchBukkitEventFactory {
             }
             case INVENTORY_MOVE_ITEM -> {
                 var ev = event.getInventoryMoveItem();
-                yield createGenericBukkitEvent("org.bukkit.event.inventory.InventoryMoveItemEvent", ev);
+                World w = getWorld(ev.getWorldUuid().getValue());
+                org.bukkit.inventory.Inventory source = blockInventory(w, ev.getSourcePosX(), ev.getSourcePosY(), ev.getSourcePosZ());
+                org.bukkit.inventory.Inventory target = blockInventory(w, ev.getTargetPosX(), ev.getTargetPosY(), ev.getTargetPosZ());
+                org.bukkit.Material mat = org.bukkit.Material.matchMaterial(ev.getItemId());
+                // shortcut: a minecart chest/hopper has no block inventory, no event for it until Pumpkin sends the entity
+                if (source == null || target == null || mat == null || mat.isAir()) yield null;
+                // A hopper pushes to the block it points at; otherwise the target pulls.
+                Block from = w.getBlockAt(ev.getSourcePosX(), ev.getSourcePosY(), ev.getSourcePosZ());
+                boolean pushed = from.getBlockData() instanceof org.bukkit.block.data.type.Hopper hopper
+                    && from.getRelative(hopper.getFacing()).equals(
+                        w.getBlockAt(ev.getTargetPosX(), ev.getTargetPosY(), ev.getTargetPosZ()));
+                yield new org.bukkit.event.inventory.InventoryMoveItemEvent(
+                    source, new ItemStack(mat, Math.max(1, ev.getItemAmount())), target, pushed);
             }
             case INVENTORY_OPEN -> {
                 var ev = event.getInventoryOpen();
@@ -1301,16 +1312,9 @@ public class PatchBukkitEventFactory {
                 var ev = event.getPlayerCommandPreprocess();
                 Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
                 if (player == null) yield null;
-                yield new org.bukkit.event.player.PlayerCommandPreprocessEvent(player, ev.getCommand());
-            }
-            case PLAYER_COMMAND_SEND -> {
-                var ev = event.getPlayerCommandSend();
-                Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
-                if (player == null) yield null;
                 // Pumpkin strips exactly one leading slash; always prepend "/" so double-slash
                 // commands like //wand (arriving as "/wand") remain "//wand".
-                String msg = "/" + ev.getCommand();
-                yield new org.bukkit.event.player.PlayerCommandPreprocessEvent(player, msg);
+                yield new org.bukkit.event.player.PlayerCommandPreprocessEvent(player, "/" + ev.getCommand());
             }
             case PLAYER_CUSTOM_PAYLOAD -> {
                 var ev = event.getPlayerCustomPayload();
@@ -1424,6 +1428,8 @@ public class PatchBukkitEventFactory {
                         && player instanceof org.bukkit.craftbukkit.entity.CraftPlayer cp) {
                     org.patchbukkit.network.VirtualChannelManager.updatePlayerEntityId(cp.getHandle(), ev.getEntityId());
                 }
+                org.patchbukkit.network.VirtualChannelManager.getInstance()
+                    .getOrCreateChannel(player.getUniqueId()).releaseHeldOutbound();
                 Component msg = parseJsonOrPlain(ev.getJoinMessage());
                 yield new org.bukkit.event.player.PlayerJoinEvent(player, msg);
             }
@@ -2408,7 +2414,7 @@ public class PatchBukkitEventFactory {
                 case org.bukkit.event.player.PlayerCommandPreprocessEvent pcpe -> resp.setData(
                     Event.newBuilder().setPlayerCommandPreprocess(
                         PlayerCommandPreprocessEvent.newBuilder()
-                            .setCommand(pcpe.getMessage())
+                            .setCommand(pcpe.getMessage().startsWith("/") ? pcpe.getMessage().substring(1) : pcpe.getMessage())
                     )
                 );
                 case org.bukkit.event.server.ServerCommandEvent sce -> resp.setData(
@@ -2626,6 +2632,12 @@ public class PatchBukkitEventFactory {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    @Nullable
+    private static org.bukkit.inventory.Inventory blockInventory(@Nullable World world, int x, int y, int z) {
+        return world != null && world.getBlockAt(x, y, z).getState(false) instanceof org.bukkit.block.Container container
+            ? container.getInventory() : null;
     }
 
     @Nullable

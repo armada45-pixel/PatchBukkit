@@ -740,7 +740,8 @@ public final class PlayerBridge {
             PlayerConnectionInfoResponse res = NativeBridgeFfi.getPlayerConnectionInfo(BridgeUtils.convertUuid(sp.getUUID()));
             if (res != null && !res.getAddress().isEmpty()) {
                 int port = res.getPort() > 0 && res.getPort() <= 65535 ? res.getPort() : 0;
-                return InetSocketAddress.createUnresolved(res.getAddress(), port);
+                // an IP literal: resolved without a lookup, plugins call getAddress().getAddress()
+                return new InetSocketAddress(res.getAddress(), port);
             }
         } catch (Throwable ignored) {
         } finally {

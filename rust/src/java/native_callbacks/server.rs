@@ -417,9 +417,7 @@ pub fn ffi_native_bridge_create_world_impl(
         _ => WitDimension::Overworld,
     };
 
-    let _yield = crate::java::jvm::worker::PrimaryLockYieldGuard::enter();
     let world = ctx.server.create_world(&name, dim);
-    drop(_yield);
     let world_uuid = from_wit_uuid(world.get_uuid());
     Some(CreateWorldResponse {
         world_uuid: Some(ProtoUuid {
@@ -434,7 +432,6 @@ pub fn ffi_native_bridge_unload_world_impl(
     request: UnloadWorldRequest,
 ) -> Option<UnloadWorldResponse> {
     let ctx = CALLBACK_CONTEXT.get()?;
-    let _yield = crate::java::jvm::worker::PrimaryLockYieldGuard::enter();
     let success = ctx.server.unload_world(&request.world_name).is_ok();
     Some(UnloadWorldResponse { success })
 }

@@ -122,6 +122,7 @@ pub unsafe extern "C" fn {fn_name}(
         return std::ptr::null_mut();
     }};
     let Some(response) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{
+        let _call = crate::java::jvm::worker::enter_host_call();
         {0}::{fn_name}_impl(request)
     }})).unwrap_or_else(|_| {{
         tracing::error!("{fn_name}: panic caught across FFI boundary");

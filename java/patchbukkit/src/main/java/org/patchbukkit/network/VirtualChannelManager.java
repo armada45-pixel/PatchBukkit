@@ -38,7 +38,7 @@ public final class VirtualChannelManager {
      * Entrypoint invoked by Rust's {@code EventManager::register_player} over JNI.
      */
     public static void registerPlayer(String uuidStr, String name, boolean isOp, int entityId) {
-        // The join events run here: on a Pumpkin thread, plugins teleporting on join (Multiverse) hit AsyncCatcher.
+        // Plugin channel and connection listeners run here and may touch the world: not on a plain Pumpkin thread.
         Boolean prevThreadState = org.patchbukkit.bootstrap.HeadlessPaperServer.enterPrimaryThread();
         try {
             UUID uuid = UUID.fromString(uuidStr);
@@ -125,6 +125,7 @@ public final class VirtualChannelManager {
             }
 
             PatchBukkitVirtualChannel channel = getOrCreateChannel(uuid);
+            channel.holdOutboundUntilJoin();
             net.minecraft.network.Connection connection =
                     new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
             connection.channel = channel;
@@ -587,6 +588,7 @@ public final class VirtualChannelManager {
         for (PatchBukkitVirtualChannel ch : channels.values()) {
             if (ch != null && ch.isActive()) {
                 ch.drainPendingTasks();
+                ch.releaseHeldOutboundIfStale();
             }
         }
     }
@@ -650,13 +652,11 @@ public final class VirtualChannelManager {
             // 2. Outbound LoginSuccess (0x02 in LOGIN -> sets UserProfile, transitions encoder to CONFIGURATION, triggers packet listeners)
             ByteBuf loginSuccess = channel.alloc().buffer();
             writeVarInt(loginSuccess, 0x02);
-            loginSuccess.writeLong(uuid.getMostSignificantBits());
-            loginSuccess.writeLong(uuid.getLeastSignificantBits());
-            writeUtf(loginSuccess, name);
-            writeVarInt(loginSuccess, 0); // 0 properties
-            loginSuccess.writeLong(0L);   // sessionId MSB (26.2+)
-            loginSuccess.writeLong(0L);   // sessionId LSB (26.2+)
-            channel.writeAndFlush(loginSuccess);
+            // Minecraft's own codec: the fields change between versions, and a short packet leaves PacketEvents in LOGIN.
+            net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket.STREAM_CODEC.encode(loginSuccess,
+                    new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(
+                            new com.mojang.authlib.GameProfile(uuid, name), new UUID(0L, 0L), (byte) 0));
+            warnIfFailed(channel.writeAndFlush(loginSuccess), "loginSuccess", uuid);
 
             // 3. Inbound LoginSuccessAck (0x03 in LOGIN -> transitions decoder to CONFIGURATION)
             ByteBuf loginAck = channel.alloc().buffer();
@@ -666,7 +666,7 @@ public final class VirtualChannelManager {
             // 4. Outbound ConfigurationEnd (0x03 in CONFIGURATION -> transitions encoder to PLAY)
             ByteBuf configEnd = channel.alloc().buffer();
             writeVarInt(configEnd, 0x03);
-            channel.writeAndFlush(configEnd);
+            warnIfFailed(channel.writeAndFlush(configEnd), "configEnd", uuid);
 
             // 5. Inbound ConfigurationEndAck (0x03 in CONFIGURATION -> transitions decoder to PLAY)
             ByteBuf configAck = channel.alloc().buffer();
@@ -696,15 +696,8 @@ public final class VirtualChannelManager {
                 }
             }
 
-            // In authentic Paper/Spigot, placing a player into the server dispatches
-            // PlayerJoinEvent so all plugins associate the player before play packets are processed.
-            try {
-                org.bukkit.event.player.PlayerJoinEvent joinEvent =
-                        new org.bukkit.event.player.PlayerJoinEvent(bukkitPlayer, net.kyori.adventure.text.Component.empty());
-                org.bukkit.Bukkit.getPluginManager().callEvent(joinEvent);
-            } catch (Throwable t) {
-                LOGGER.log(Level.WARNING, "[VirtualChannelManager] Failed dispatching PlayerJoinEvent for " + name, t);
-            }
+            // No PlayerJoinEvent here: Pumpkin has not sent the login packet yet, and its own join event follows. Plugins
+            // that act on a join (AuthMe) would send the client play packets before it is in the game, and act twice.
 
             // 7. Outbound JOIN_GAME (ClientboundLoginPacket) -> initializes entityId, dimensionType, and world in packet listeners
             net.minecraft.network.protocol.game.ClientboundLoginPacket loginPacket =
@@ -722,12 +715,21 @@ public final class VirtualChannelManager {
                             dedicatedServer.usesAuthentication(),
                             dedicatedServer.enforceSecureProfile()
                     );
-            channel.writeAndFlush(loginPacket);
+            warnIfFailed(channel.writeAndFlush(loginPacket), "loginPacket", uuid);
         } catch (Throwable t) {
             LOGGER.log(Level.WARNING, "[VirtualChannelManager] Failed to simulate login lifecycle for " + uuid, t);
         } finally {
             channel.setSuppressOutboundBridge(false);
             refreshPacketInterceptionState();
+        }
+    }
+
+    /** A plugin handler that throws here leaves its protocol state behind, and every later packet fails in it. */
+    private static void warnIfFailed(io.netty.channel.ChannelFuture write, String step, UUID uuid) {
+        if (write.cause() != null) {
+            LOGGER.log(Level.WARNING, "[VirtualChannelManager] Simulated login step " + step + " failed for " + uuid, write.cause());
+        } else if (!write.isDone()) {
+            LOGGER.warning("[VirtualChannelManager] Simulated login step " + step + " still pending for " + uuid);
         }
     }
 
@@ -744,6 +746,9 @@ public final class VirtualChannelManager {
         writeVarInt(buf, bytes.length);
         buf.writeBytes(bytes);
     }
+
+    /** Ids of the packets of a chunk batch, learned from the first one of each. */
+    private static final java.util.Set<Integer> CHUNK_FLOW_IDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
      * Direct Panama FFM upcall entrypoint invoked from Rust (`try_dispatch_packet_upcall`)
@@ -769,7 +774,8 @@ public final class VirtualChannelManager {
             : new byte[0];
 
         if (isOutbound != 0) {
-            return INSTANCE.handlePacketSent(uuid, packetId, payload) ? 1 : 0;
+            if (!INSTANCE.handlePacketSent(uuid, packetId, payload)) return 0;
+            return CHUNK_FLOW_IDS.contains(packetId) ? 2 : 1;
         }
         INSTANCE.handlePacketReceived(uuid, packetId, payload);
         return 0;
@@ -874,7 +880,17 @@ public final class VirtualChannelManager {
                     net.minecraft.network.protocol.Packet<?> packet = protocol.codec().decode(buffer);
                     if (packet != null) {
                         io.netty.util.ReferenceCountUtil.release(buffer);
+                        if (packet instanceof net.minecraft.network.protocol.game.ClientboundChunkBatchStartPacket
+                                || packet instanceof net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket
+                                || packet instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket) {
+                            CHUNK_FLOW_IDS.add(packetId);
+                        }
+                        // The login packet itself must not wait behind what it holds back.
+                        java.util.List<byte[]> held =
+                                packet instanceof net.minecraft.network.protocol.game.ClientboundLoginPacket
+                                        ? channel.takeHeldOutbound() : null;
                         io.netty.channel.ChannelFuture writeFuture = channel.writeAndFlush(packet);
+                        channel.sendHeld(held);
                         if (writeFuture.cause() != null) {
                             LOGGER.log(Level.WARNING, "[VirtualChannelManager] Outbound write failed for 0x" + Integer.toHexString(packetId), writeFuture.cause());
                         }

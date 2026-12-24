@@ -493,9 +493,19 @@ public class HeadlessPaperServerTest {
         org.bukkit.entity.Player player = Bukkit.getPlayer(uuid);
         assertNotNull(player);
 
-        // 1. Dispatching via dispatchRaw triggers PlayerCommandPreprocessEvent and honors cancellation
-        boolean handled = CommandBridge.dispatchRaw(uuid.toString(), "PolarTester", true, "/polar help");
-        assertTrue(handled, "Cancelled PlayerCommandPreprocessEvent must return true as handled");
+        // 1. Pumpkin sends the command without its slash; plugins see it with one, and their cancel goes back
+        byte[] resp = org.patchbukkit.events.PatchBukkitEventFactory.fireEventFromBytes(
+            patchbukkit.events.Event.newBuilder().setPlayerCommandPreprocess(
+                patchbukkit.events.PlayerCommandPreprocessEvent.newBuilder()
+                    .setPlayerUuid(org.patchbukkit.bridge.BridgeUtils.convertUuid(uuid))
+                    .setCommand("polar help")
+            ).build().toByteArray(), "InterceptionPlugin"
+        );
+        try {
+            assertTrue(patchbukkit.events.FireEventResponse.parseFrom(resp).getCancelled());
+        } catch (com.google.protobuf.InvalidProtocolBufferException e) {
+            throw new AssertionError(e);
+        }
         assertTrue(intercepted.get(), "PlayerCommandPreprocessEvent listener must intercept /polar command");
 
         // 2. Direct registration into knownCommands (how dynamic command plugins / Polar subcommands register)
@@ -1010,11 +1020,11 @@ public class HeadlessPaperServerTest {
             patchbukkit.events.FireEventResponse airClickResp = patchbukkit.events.FireEventResponse.parseFrom(airClickRespBytes);
             assertFalse(airClickResp.getCancelled(), "RIGHT_CLICK_AIR must not be auto-cancelled when no listener denies item use");
 
-            // 2. PlayerCommandSendEvent must preserve double-slash commands like //wand
+            // 2. PlayerCommandPreprocessEvent must preserve double-slash commands like //wand
             org.bukkit.event.Event wandEv = org.patchbukkit.events.PatchBukkitEventFactory.createEvent(
                 patchbukkit.events.Event.newBuilder()
-                    .setPlayerCommandSend(
-                        patchbukkit.events.PlayerCommandSendEvent.newBuilder()
+                    .setPlayerCommandPreprocess(
+                        patchbukkit.events.PlayerCommandPreprocessEvent.newBuilder()
                             .setPlayerUuid(patchbukkit.common.UUID.newBuilder().setValue(uuid.toString()))
                             .setCommand("/wand")
                     )

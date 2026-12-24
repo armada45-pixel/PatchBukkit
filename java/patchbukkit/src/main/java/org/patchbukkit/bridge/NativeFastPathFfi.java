@@ -350,7 +350,8 @@ public final class NativeFastPathFfi {
             double vz = seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 5);
             float yaw = (float) seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 6);
             float pitch = (float) seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 7);
-            handle.setPosRaw(x, y, z);
+            // Moving the entity off the main thread fails Paper's thread check; readLiveLocation covers async readers.
+            if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) handle.setPosRaw(x, y, z);
             handle.setYRot(yaw);
             handle.setXRot(pitch);
             handle.setDeltaMovement(vx, vy, vz);
@@ -358,6 +359,24 @@ public final class NativeFastPathFfi {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** Puts Pumpkin's live position into {@code out} without touching the entity, for a caller off the main thread. */
+    public static void readLiveLocation(net.minecraft.world.entity.Entity handle, org.bukkit.Location out) {
+        MethodHandle h = syncEntityStateHandle;
+        if (h == null || handle == null || out == null) return;
+        UUID entityUuid = handle.getUUID();
+        if (entityUuid == null) return;
+        try {
+            MemorySegment seg = ENTITY_STATE_BUF.get();
+            int res = (int) h.invokeExact(entityUuid.getMostSignificantBits(), entityUuid.getLeastSignificantBits(), seg);
+            if (res == 0) return;
+            out.set(
+                seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 0),
+                seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 1),
+                seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 2)
+            );
+        } catch (Throwable ignored) {}
     }
 
     /**

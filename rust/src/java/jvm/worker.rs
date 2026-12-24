@@ -29,6 +29,25 @@ use crate::{
 static GLOBAL_JVM: OnceLock<Arc<JavaVM>> = OnceLock::new();
 static NEXT_THREAD_ID: AtomicUsize = AtomicUsize::new(1);
 static PRIMARY_LOCK: ReentrantJvmLock = ReentrantJvmLock::new();
+
+/// Synchronous events (the server tick included) running in Java right now. The scheduler must not tick beside
+/// them. This is not a Java monitor because a borrowed event runs on another thread than the event it is nested in.
+static SYNC_EVENTS: AtomicUsize = AtomicUsize::new(0);
+
+struct SyncEventGuard;
+
+impl SyncEventGuard {
+    fn enter() -> Self {
+        SYNC_EVENTS.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for SyncEventGuard {
+    fn drop(&mut self) {
+        SYNC_EVENTS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 static ACTIVE_COMMANDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static LAST_TICK_HEARTBEAT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -41,6 +60,8 @@ fn monotonic_ms() -> u64 {
 }
 
 thread_local! {
+    /// Id of the host call this thread is inside of while it owns the lock, 0 while it runs Java.
+    static HOST_CALL: Cell<usize> = const { Cell::new(0) };
     static CURRENT_THREAD_ID: usize = NEXT_THREAD_ID.fetch_add(1, Ordering::Relaxed);
     static THREAD_ATTACHED: Cell<bool> = const { Cell::new(false) };
     static IS_JVM_WORKER_THREAD: Cell<bool> = const { Cell::new(false) };
@@ -55,13 +76,38 @@ pub struct ReentrantJvmLock {
     owner: AtomicUsize,
     depth: AtomicUsize,
     waiters: AtomicUsize,
+    /// Id of the native host call the owner is inside of, 0 while it runs Java.
+    host_call: AtomicUsize,
+    next_host_call: AtomicUsize,
+    /// The last host call the lock was borrowed from.
+    lent_call: AtomicUsize,
     wait_mutex: std::sync::Mutex<()>,
     condvar: std::sync::Condvar,
 }
 
+/// The owner a guard took the lock from, and gives it back to.
+#[derive(Clone, Copy)]
+struct Lender {
+    owner: usize,
+    depth: usize,
+    host_call: usize,
+}
+
 pub struct ReentrantJvmGuard<'a> {
     lock: &'a ReentrantJvmLock,
+    lender: Option<Lender>,
+    /// This thread's `HOST_CALL` from before the lock was taken.
+    outer_call: usize,
 }
+
+/// Marks the lock's owner as being inside a native host call (see [`ReentrantJvmLock::enter_host_call`]).
+pub struct HostCallGuard<'a> {
+    lock: &'a ReentrantJvmLock,
+    id: usize,
+}
+
+/// How long the owner has to sit in one host call before the first waiting event may borrow the lock.
+const BORROW_AFTER: std::time::Duration = std::time::Duration::from_millis(2);
 
 impl Default for ReentrantJvmLock {
     fn default() -> Self {
@@ -76,6 +122,9 @@ impl ReentrantJvmLock {
             owner: AtomicUsize::new(0),
             depth: AtomicUsize::new(0),
             waiters: AtomicUsize::new(0),
+            host_call: AtomicUsize::new(0),
+            next_host_call: AtomicUsize::new(1),
+            lent_call: AtomicUsize::new(0),
             wait_mutex: std::sync::Mutex::new(()),
             condvar: std::sync::Condvar::new(),
         }
@@ -89,9 +138,20 @@ impl ReentrantJvmLock {
     #[inline]
     pub fn try_lock(&self) -> Option<ReentrantJvmGuard<'_>> {
         let tid = current_thread_id();
-        if self.owner.load(Ordering::Relaxed) == tid {
+        let call = HOST_CALL.get();
+        if self.owner.load(Ordering::SeqCst) == tid {
+            // Re-entered from the owner's own host call: Java runs again, so stop lending the lock.
+            // Its own id, not the lock's current one: the lock may be lent out at this very moment.
+            if call != 0 && !self.end_host_call(call) {
+                return None;
+            }
+            let lender = (call != 0).then(|| Lender {
+                owner: tid,
+                depth: self.depth.load(Ordering::Relaxed),
+                host_call: call,
+            });
             self.depth.fetch_add(1, Ordering::Relaxed);
-            return Some(ReentrantJvmGuard { lock: self });
+            return Some(self.guard(lender));
         }
         if self
             .owner
@@ -99,70 +159,150 @@ impl ReentrantJvmLock {
             .is_ok()
         {
             self.depth.store(1, Ordering::Relaxed);
-            return Some(ReentrantJvmGuard { lock: self });
+            return Some(self.guard(None));
         }
         None
     }
 
     #[inline]
     pub fn lock(&self) -> ReentrantJvmGuard<'_> {
-        let tid = current_thread_id();
-        if self.owner.load(Ordering::Relaxed) == tid {
-            self.depth.fetch_add(1, Ordering::Relaxed);
-            return ReentrantJvmGuard { lock: self };
+        self.try_lock().unwrap_or_else(|| self.lock_slow())
+    }
+
+    fn guard(&self, lender: Option<Lender>) -> ReentrantJvmGuard<'_> {
+        ReentrantJvmGuard {
+            lock: self,
+            lender,
+            outer_call: HOST_CALL.replace(0),
         }
-        if self
-            .owner
-            .compare_exchange(0, tid, Ordering::Acquire, Ordering::Relaxed)
+    }
+
+    /// Only one thread gets `true` for a `call`: its owner on the way back to Java, or a borrower.
+    fn end_host_call(&self, call: usize) -> bool {
+        self.host_call
+            .compare_exchange(call, 0, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
-        {
-            self.depth.store(1, Ordering::Relaxed);
-            return ReentrantJvmGuard { lock: self };
-        }
-        self.lock_slow(tid)
     }
 
     #[cold]
-    fn lock_slow(&self, tid: usize) -> ReentrantJvmGuard<'_> {
+    fn lock_slow(&self) -> ReentrantJvmGuard<'_> {
+        let tid = current_thread_id();
         let mut guard = self
             .wait_mutex
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.waiters.fetch_add(1, Ordering::SeqCst);
+        let mut seen = (0, std::time::Instant::now());
         loop {
-            if self
-                .owner
-                .compare_exchange(0, tid, Ordering::Acquire, Ordering::Relaxed)
-                .is_ok()
-            {
+            if let Some(acquired) = self.try_lock() {
                 self.waiters.fetch_sub(1, Ordering::Relaxed);
-                self.depth.store(1, Ordering::Relaxed);
-                return ReentrantJvmGuard { lock: self };
+                return acquired;
             }
+            // Pumpkin runs an event fired by a host call on another thread and the call waits for it, so
+            // the owner may be waiting for this very event: borrow the lock instead of deadlocking.
+            let call = self.host_call.load(Ordering::SeqCst);
+            if call != seen.0 {
+                seen = (call, std::time::Instant::now());
+            }
+            // One host call can fire thousands of events (`setOp` checks every command's permission), so
+            // only the first one waits.
+            let due =
+                call == self.lent_call.load(Ordering::SeqCst) || seen.1.elapsed() >= BORROW_AFTER;
+            if call != 0 && due && self.end_host_call(call) {
+                self.lent_call.store(call, Ordering::SeqCst);
+                let lender = Lender {
+                    owner: self.owner.swap(tid, Ordering::SeqCst),
+                    depth: self.depth.swap(1, Ordering::Relaxed),
+                    host_call: call,
+                };
+                self.waiters.fetch_sub(1, Ordering::Relaxed);
+                return self.guard(Some(lender));
+            }
+            // The caller of a nested event is in its host call before the event gets here; the long wait
+            // only covers a call that started later.
+            let wait = if call == 0 {
+                std::time::Duration::from_millis(50)
+            } else {
+                BORROW_AFTER
+            };
             guard = self
+                .condvar
+                .wait_timeout(guard, wait)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    fn wake_waiters(&self) {
+        if self.waiters.load(Ordering::SeqCst) > 0 {
+            let _guard = self
+                .wait_mutex
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.condvar.notify_all();
+        }
+    }
+
+    /// Call when Java enters native code. While the guard lives and the calling thread owns the lock,
+    /// an event waiting for the lock may borrow it; dropping the guard waits until it is given back.
+    #[must_use]
+    pub fn enter_host_call(&self) -> Option<HostCallGuard<'_>> {
+        if HOST_CALL.get() != 0 || !self.is_locked_by_current_thread() {
+            return None;
+        }
+        let id = self.next_host_call.fetch_add(1, Ordering::Relaxed).max(1);
+        HOST_CALL.set(id);
+        self.host_call.store(id, Ordering::SeqCst);
+        Some(HostCallGuard { lock: self, id })
+    }
+}
+
+impl Drop for HostCallGuard<'_> {
+    #[inline]
+    fn drop(&mut self) {
+        HOST_CALL.set(0);
+        if self.lock.end_host_call(self.id) {
+            return;
+        }
+        let mut guard = self
+            .lock
+            .wait_mutex
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.lock.waiters.fetch_add(1, Ordering::SeqCst);
+        while !self.lock.end_host_call(self.id) {
+            guard = self
+                .lock
                 .condvar
                 .wait(guard)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
+        self.lock.waiters.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
 impl Drop for ReentrantJvmGuard<'_> {
     #[inline]
     fn drop(&mut self) {
-        let prev = self.lock.depth.fetch_sub(1, Ordering::Relaxed);
-        if prev == 1 {
+        HOST_CALL.set(self.outer_call);
+        if let Some(lender) = self.lender {
+            self.lock.depth.store(lender.depth, Ordering::Relaxed);
+            self.lock.owner.store(lender.owner, Ordering::SeqCst);
+            self.lock
+                .host_call
+                .store(lender.host_call, Ordering::SeqCst);
+            self.lock.wake_waiters();
+        } else if self.lock.depth.fetch_sub(1, Ordering::Relaxed) == 1 {
             self.lock.owner.store(0, Ordering::SeqCst);
-            if self.lock.waiters.load(Ordering::SeqCst) > 0 {
-                let _guard = self
-                    .lock
-                    .wait_mutex
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                self.lock.condvar.notify_one();
-            }
+            self.lock.wake_waiters();
         }
     }
+}
+
+/// [`ReentrantJvmLock::enter_host_call`] on the lock synchronous Bukkit events run under.
+#[must_use]
+pub fn enter_host_call() -> Option<HostCallGuard<'static>> {
+    PRIMARY_LOCK.enter_host_call()
 }
 
 /// Ensures the calling OS thread is permanently attached to the HotSpot JVM so
@@ -181,47 +321,6 @@ pub fn ensure_thread_attached(jvm: &JavaVM) {
 #[must_use]
 pub fn is_jvm_worker_thread() -> bool {
     IS_JVM_WORKER_THREAD.with(Cell::get) || PRIMARY_LOCK.is_locked_by_current_thread()
-}
-
-/// Temporarily yields `PRIMARY_LOCK` while the current thread is parked inside a synchronous
-/// WIT host call that may re-enter PatchBukkit (e.g. `server.execute_command` or
-/// `player.perform_command`) on a different Tokio worker thread, then re-acquires the lock
-/// with its original re-entrancy depth before returning to Java.
-pub struct PrimaryLockYieldGuard {
-    saved_depth: usize,
-}
-
-impl PrimaryLockYieldGuard {
-    #[must_use]
-    pub fn enter() -> Self {
-        let tid = current_thread_id();
-        if PRIMARY_LOCK.owner.load(Ordering::Relaxed) == tid {
-            let saved_depth = PRIMARY_LOCK.depth.swap(0, Ordering::Relaxed);
-            PRIMARY_LOCK.owner.store(0, Ordering::SeqCst);
-            if PRIMARY_LOCK.waiters.load(Ordering::SeqCst) > 0 {
-                let _guard = PRIMARY_LOCK
-                    .wait_mutex
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                PRIMARY_LOCK.condvar.notify_all();
-            }
-            Self { saved_depth }
-        } else {
-            Self { saved_depth: 0 }
-        }
-    }
-}
-
-impl Drop for PrimaryLockYieldGuard {
-    fn drop(&mut self) {
-        if self.saved_depth > 0 {
-            let guard = PRIMARY_LOCK.lock();
-            PRIMARY_LOCK
-                .depth
-                .store(self.saved_depth, Ordering::Relaxed);
-            std::mem::forget(guard);
-        }
-    }
 }
 
 /// Like [`dispatch_packet_direct`] but returns the Java upcall result (`None` if not dispatched).
@@ -284,7 +383,8 @@ pub fn fire_event_direct(payload: JvmEventPayload, plugin: String) -> Option<Fir
     let _guard = if is_async {
         None
     } else {
-        Some(PRIMARY_LOCK.lock())
+        let lock = PRIMARY_LOCK.lock();
+        Some((SyncEventGuard::enter(), lock))
     };
     let res = jvm.attach_current_thread(|env| -> anyhow::Result<FireEventResponse> {
         THREAD_ATTACHED.with(|flag| flag.set(true));
@@ -306,14 +406,28 @@ pub fn fire_event_direct(payload: JvmEventPayload, plugin: String) -> Option<Fir
 /// thread currently holds `PRIMARY_LOCK` (e.g. a synchronous command awaiting an async scheduled task).
 ///
 /// When `PRIMARY_LOCK` is free, runs the full `ServerTickStartEvent` under `PRIMARY_LOCK`.
-/// When `PRIMARY_LOCK` is busy, advances `SchedulerBridge.onServerTick` via the Panama FFM upcall
+/// When a synchronous event holds it, waits for that event (without borrowing the lock: the scheduler is not reentrant).
+/// When `PRIMARY_LOCK` is busy otherwise, advances `SchedulerBridge.onServerTick` via the Panama FFM upcall
 /// so `CraftScheduler` continues dispatching async tasks and Pumpkin's ticker is never stalled.
 pub fn dispatch_server_tick_direct(tick: i32) {
     LAST_TICK_HEARTBEAT_MS.store(monotonic_ms(), Ordering::Relaxed);
     let Some(jvm) = GLOBAL_JVM.get() else {
         return;
     };
-    if let Some(_guard) = PRIMARY_LOCK.try_lock() {
+    // An event counts itself just after it takes the lock and until just before it gives it back: only two looks in a
+    // row at "locked, no event" mean that something else holds it.
+    let mut no_event = false;
+    let guard = loop {
+        let guard = PRIMARY_LOCK.try_lock();
+        let was_no_event = no_event;
+        no_event = SYNC_EVENTS.load(Ordering::SeqCst) == 0;
+        if guard.is_some() || (no_event && was_no_event) {
+            break guard;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    if let Some(_guard) = guard {
+        let _event = SyncEventGuard::enter();
         let payload = JvmEventPayload {
             event: crate::proto::patchbukkit::events::Event {
                 data: Some(Data::ServerTickStart(
@@ -336,7 +450,7 @@ pub fn dispatch_server_tick_direct(tick: i32) {
 /// holds Pumpkin's root guest admission permit across tick boundaries and blocks
 /// `ServerTickStartEvent` from arriving.
 pub fn tick_scheduler_if_command_stalled() {
-    if ACTIVE_COMMANDS.load(Ordering::Acquire) == 0 {
+    if ACTIVE_COMMANDS.load(Ordering::Acquire) == 0 || SYNC_EVENTS.load(Ordering::SeqCst) > 0 {
         return;
     }
     let now = monotonic_ms();
@@ -758,5 +872,113 @@ fn disable_headless_paper_plugins(env: &mut Env) -> anyhow::Result<()> {
                 "Failed to call HeadlessPaperServer.disablePlugins: {e:?}"
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::ReentrantJvmLock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    /// Runs `f` on its own thread and fails instead of hanging the test run on a deadlock.
+    fn within(f: impl FnOnce() + Send + 'static) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            f();
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(Duration::from_secs(20))
+            .expect("deadlock or panic");
+    }
+
+    #[test]
+    fn event_fired_by_a_host_call_runs_on_another_thread() {
+        within(|| {
+            let lock = ReentrantJvmLock::new();
+            let outer = lock.lock();
+            {
+                let _call = lock.enter_host_call();
+                std::thread::scope(|s| {
+                    s.spawn(|| {
+                        let _event = lock.lock();
+                        // and that event makes a host call that fires one more
+                        let _call = lock.enter_host_call();
+                        std::thread::scope(|s| {
+                            s.spawn(|| drop(lock.lock()));
+                        });
+                    });
+                });
+            }
+            assert!(lock.is_locked_by_current_thread());
+            drop(outer);
+            assert!(lock.try_lock().is_some());
+        });
+    }
+
+    #[test]
+    fn many_events_from_one_host_call_do_not_wait_each_time() {
+        within(|| {
+            let lock = ReentrantJvmLock::new();
+            let _outer = lock.lock();
+            let _call = lock.enter_host_call();
+            let start = std::time::Instant::now();
+            std::thread::scope(|s| {
+                s.spawn(|| (0..2000).for_each(|_| drop(lock.lock())));
+            });
+            assert!(
+                start.elapsed() < Duration::from_secs(2),
+                "{:?}",
+                start.elapsed()
+            );
+        });
+    }
+
+    #[test]
+    fn same_thread_reentry_from_a_host_call_is_not_borrowed() {
+        within(|| {
+            let lock = ReentrantJvmLock::new();
+            let _outer = lock.lock();
+            let _call = lock.enter_host_call();
+            let nested = lock.lock();
+            std::thread::scope(|s| {
+                let other = s.spawn(|| drop(lock.lock()));
+                std::thread::sleep(Duration::from_millis(100));
+                assert!(!other.is_finished());
+                drop(nested);
+            });
+        });
+    }
+
+    #[test]
+    fn only_one_thread_runs_java_at_a_time() {
+        within(|| {
+            let lock = ReentrantJvmLock::new();
+            let running = AtomicUsize::new(0);
+            let java = || {
+                assert_eq!(running.fetch_add(1, Ordering::SeqCst), 0);
+                std::thread::yield_now();
+                running.fetch_sub(1, Ordering::SeqCst);
+            };
+            std::thread::scope(|s| {
+                for t in 0..8 {
+                    let (lock, java) = (&lock, &java);
+                    s.spawn(move || {
+                        for i in 0..150 {
+                            let _guard = lock.lock();
+                            java();
+                            {
+                                let _call = lock.enter_host_call();
+                                if (i + t) % 10 == 0 {
+                                    std::thread::sleep(Duration::from_millis(3));
+                                }
+                            }
+                            java();
+                        }
+                    });
+                }
+            });
+            assert!(lock.try_lock().is_some());
+        });
     }
 }

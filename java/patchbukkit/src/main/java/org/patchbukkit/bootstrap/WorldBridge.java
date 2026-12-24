@@ -740,6 +740,9 @@ public final class WorldBridge {
             return false;
         }
 
+        /** Paper completes chunk futures on the main thread, and plugins teleport in the callback. */
+        private static final java.util.concurrent.Executor MAIN_THREAD = task -> HeadlessPaperServer.get().processQueue.add(task);
+
         @RuntimeType
         public static void getChunkAtAsync(
             @This CraftWorld world,
@@ -757,7 +760,7 @@ public final class WorldBridge {
                 if (NativeFastPathFfi.isInitialized()) {
                     NativeFastPathFfi.loadChunk(msb, lsb, x, z, gen ? 1 : 0);
                 }
-            }).whenComplete((res, err) -> {
+            }).whenCompleteAsync((res, err) -> {
                 org.bukkit.Chunk chunk = world.getChunkAt(x, z);
                 if (cb != null) {
                     try {
@@ -766,7 +769,7 @@ public final class WorldBridge {
                         LOGGER.log(java.util.logging.Level.WARNING, "Error in getChunkAtAsync callback", t);
                     }
                 }
-            });
+            }, MAIN_THREAD);
         }
 
         @RuntimeType
@@ -791,7 +794,7 @@ public final class WorldBridge {
                         }
                     }
                 }
-            }).whenComplete((res, err) -> {
+            }).whenCompleteAsync((res, err) -> {
                 if (cb != null) {
                     try {
                         cb.run();
@@ -799,7 +802,7 @@ public final class WorldBridge {
                         LOGGER.log(java.util.logging.Level.WARNING, "Error in getChunksAtAsync callback", t);
                     }
                 }
-            });
+            }, MAIN_THREAD);
         }
 
         @RuntimeType

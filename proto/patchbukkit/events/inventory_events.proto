@@ -92,6 +92,7 @@ message InventoryMoveItemEvent {
   int32 target_pos_z = 6;
   string item_id = 7;
   uint32 item_amount = 8;
+  patchbukkit.common.UUID world_uuid = 9;
 }
 
 message InventoryOpenEvent {

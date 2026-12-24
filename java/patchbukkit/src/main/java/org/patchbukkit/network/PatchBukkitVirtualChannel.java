@@ -32,6 +32,9 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
     private int compressionThreshold = 256;
     private boolean encrypted = false;
     private volatile boolean suppressOutboundBridge = false;
+    /** Packets plugins sent before the player joined, null when nothing is held. Guarded by {@code this}. */
+    private java.util.List<byte[]> heldUntilJoin;
+    private long heldSince;
     private int pipelineDepth = 0;
 
     public PatchBukkitVirtualChannel(UUID playerUuid) {
@@ -202,6 +205,57 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
         return pipeline().get("decoder") instanceof net.minecraft.network.PacketDecoder;
     }
 
+    /**
+     * Pumpkin fires the login event, which makes the player visible to plugins, before it sends the login packet. A
+     * plugin packet that arrives first is a protocol error for the client and the proxy, so keep them until the join.
+     */
+    public synchronized void holdOutboundUntilJoin() {
+        heldUntilJoin = new java.util.ArrayList<>();
+        heldSince = System.nanoTime();
+    }
+
+    public synchronized void releaseHeldOutbound() {
+        sendHeld(takeHeldOutbound());
+    }
+
+    synchronized java.util.List<byte[]> takeHeldOutbound() {
+        java.util.List<byte[]> held = heldUntilJoin;
+        heldUntilJoin = null;
+        return held;
+    }
+
+    synchronized void sendHeld(java.util.List<byte[]> held) {
+        if (held != null) {
+            for (byte[] packet : held) sendToPumpkin(io.netty.buffer.Unpooled.wrappedBuffer(packet));
+        }
+    }
+
+    synchronized int heldOutboundCount() {
+        return heldUntilJoin == null ? 0 : heldUntilJoin.size();
+    }
+
+    /** A player that never gets a join event must not stay mute. */
+    public synchronized void releaseHeldOutboundIfStale() {
+        if (heldUntilJoin != null && System.nanoTime() - heldSince > 10_000_000_000L) releaseHeldOutbound();
+    }
+
+    private void sendToPumpkin(ByteBuf buf) {
+        try {
+            if (!org.patchbukkit.bridge.NativeFastPathFfi.sendRawPacket(playerUuid, buf)) {
+                byte[] bytes = new byte[buf.readableBytes()];
+                buf.getBytes(buf.readerIndex(), bytes);
+                patchbukkit.bridge.NativeBridgeFfi.sendRawPacket(
+                    patchbukkit.entity.SendRawPacketRequest.newBuilder()
+                        .setUuid(org.patchbukkit.bridge.BridgeUtils.convertUuid(playerUuid))
+                        .setPayload(com.google.protobuf.ByteString.copyFrom(bytes))
+                        .build()
+                );
+            }
+        } catch (Throwable t) {
+            LOGGER.log(java.util.logging.Level.FINE, "[PatchBukkitVirtualChannel] Failed to send raw packet to Pumpkin for " + playerUuid, t);
+        }
+    }
+
     public void setSuppressOutboundBridge(boolean suppress) {
         this.suppressOutboundBridge = suppress;
     }
@@ -226,19 +280,14 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
                     try {
                         int readable = buf.readableBytes();
                         if (readable > 0 && !suppressOutboundBridge) {
-                            try {
-                                if (!org.patchbukkit.bridge.NativeFastPathFfi.sendRawPacket(playerUuid, buf)) {
+                            synchronized (PatchBukkitVirtualChannel.this) {
+                                if (heldUntilJoin != null) {
                                     byte[] bytes = new byte[readable];
                                     buf.getBytes(buf.readerIndex(), bytes);
-                                    patchbukkit.bridge.NativeBridgeFfi.sendRawPacket(
-                                        patchbukkit.entity.SendRawPacketRequest.newBuilder()
-                                            .setUuid(org.patchbukkit.bridge.BridgeUtils.convertUuid(playerUuid))
-                                            .setPayload(com.google.protobuf.ByteString.copyFrom(bytes))
-                                            .build()
-                                    );
+                                    heldUntilJoin.add(bytes);
+                                } else {
+                                    sendToPumpkin(buf);
                                 }
-                            } catch (Throwable t) {
-                                LOGGER.log(java.util.logging.Level.FINE, "[PatchBukkitVirtualChannel] Failed to send raw packet to Pumpkin for " + playerUuid, t);
                             }
                         }
                     } finally {

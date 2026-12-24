@@ -83,6 +83,22 @@ public class VirtualChannelPipelineTest {
     }
 
     @Test
+    public void testPluginPacketsWaitForTheJoin() {
+        UUID uuid = UUID.randomUUID();
+        ServerPlayer sp = VirtualChannelManager.getInstance().getOrCreateServerPlayer(uuid, "EarlyPacket", 105);
+        PatchBukkitVirtualChannel channel = VirtualChannelManager.getInstance().getOrCreateChannel(uuid);
+        int before = channel.heldOutboundCount();
+        sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(1));
+        assertEquals(before + 1, channel.heldOutboundCount(), "a packet before the login packet breaks the client");
+
+        channel.releaseHeldOutbound();
+        assertEquals(0, channel.heldOutboundCount());
+        sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(2));
+        assertEquals(0, channel.heldOutboundCount(), "after the join packets go out at once");
+        VirtualChannelManager.getInstance().removePlayer(uuid);
+    }
+
+    @Test
     public void testPlayerHandleAndChannelReflection() throws Exception {
         UUID uuid = UUID.randomUUID();
         ServerPlayer nmsPlayer = VirtualChannelManager.getInstance().getOrCreateServerPlayer(uuid, "Steve", 101);

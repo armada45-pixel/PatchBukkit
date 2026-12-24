@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::{
     java::native_callbacks::{
         fast_path::PACKET_INTERCEPTION_ENABLED,
-        utils::{EventPlayerGuard, is_in_native_bridge_write},
+        utils::{
+            EventPlayerGuard, capture_sent_packets, is_in_native_bridge_write, settle_sent_packet,
+        },
     },
     proto::patchbukkit::{
         common::Uuid,
@@ -1109,15 +1111,31 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
             {
                 let meta = PlayerMeta::from_wit(&data.player);
                 let _guard = EventPlayerGuard::enter(meta.uuid, &data.player);
-                if let Some(res) = crate::java::jvm::worker::dispatch_packet_direct_result(
-                    &meta,
-                    data.packet_id,
-                    &data.raw_payload,
-                    true,
-                ) {
-                    if res == 1 {
-                        data.cancelled = true;
+                let (res, mut written) = capture_sent_packets(meta.uuid, || {
+                    crate::java::jvm::worker::dispatch_packet_direct_result(
+                        &meta,
+                        data.packet_id,
+                        &data.raw_payload,
+                        true,
+                    )
+                });
+                if let Some(res) = res {
+                    if res > 0 {
+                        data.cancelled |= settle_sent_packet(
+                            data.packet_id,
+                            &data.raw_payload,
+                            res == 2,
+                            &mut written,
+                        );
                     }
+                    data.extra_packets.extend(
+                        written
+                            .into_iter()
+                            .map(|(packet_id, payload)| wit_event::RawPacket {
+                                packet_id,
+                                payload,
+                            }),
+                    );
                 } else {
                     let proto_data = Data::PacketSent(PacketSentEvent {
                         player_uuid: proto_uuid(meta.uuid),
@@ -1129,7 +1147,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                     }
                 }
             }
-            if blocking && data.cancelled {
+            if blocking && (data.cancelled || !data.extra_packets.is_empty()) {
                 let _ = event.set_packet_sent(data);
             }
         }
@@ -2409,6 +2427,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 target_pos_z: data.target_pos.z,
                 item_id: data.item_id.clone(),
                 item_amount: data.item_amount,
+                world_uuid: wit_world_proto_uuid(&data.target_world),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
                 data.cancelled |= resp.cancelled;
@@ -4366,9 +4385,6 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     match ev_data {
                         Data::PlayerCommandPreprocess(ev) if !ev.command.is_empty() => {
-                            data.command = ev.command;
-                        }
-                        Data::PlayerCommandSend(ev) if !ev.command.is_empty() => {
                             data.command = ev.command;
                         }
                         _ => {}

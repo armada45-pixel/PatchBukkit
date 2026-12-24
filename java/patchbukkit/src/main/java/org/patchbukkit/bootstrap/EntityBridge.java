@@ -165,6 +165,7 @@ public final class EntityBridge {
                     ElementMatchers.named("getLocation")
                         .or(ElementMatchers.named("getVelocity").and(ElementMatchers.takesNoArguments()))
                 ))
+                .visit(Advice.to(OnGetLocationAdvice.class).on(ElementMatchers.named("getLocation")))
                 .visit(Advice.to(OnIsOnGroundAdvice.class).on(
                     ElementMatchers.named("isOnGround").and(ElementMatchers.takesNoArguments())
                 ))
@@ -663,6 +664,11 @@ public final class EntityBridge {
                 .build();
             NativeBridgeFfi.setEntityVelocity(req);
         } catch (Throwable ignored) {}
+    }
+
+    public static void fillLiveLocationOffMain(CraftEntity craftEntity, Location location) {
+        if (location == null || ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) return;
+        NativeFastPathFfi.readLiveLocation(craftEntity.getHandle(), location);
     }
 
     public static void syncEntityStateFromPumpkin(CraftEntity craftEntity) {
@@ -1428,6 +1434,13 @@ public final class EntityBridge {
         @Advice.OnMethodEnter
         public static void onEnter(@Advice.This CraftEntity craftEntity) {
             EntityBridge.syncEntityStateFromPumpkin(craftEntity);
+        }
+    }
+
+    public static final class OnGetLocationAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.This CraftEntity craftEntity, @Advice.Return Location location) {
+            EntityBridge.fillLiveLocationOffMain(craftEntity, location);
         }
     }
 
