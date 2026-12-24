@@ -3100,7 +3100,7 @@ public class PatchBukkitEventFactory {
             int protocolVersion,
             org.bukkit.util.CachedServerIcon favicon
         ) {
-            super(client, motd, numPlayers, maxPlayers, version, protocolVersion, favicon);
+            super(client, motd, numPlayers, maxPlayers, version, protocolVersion, favicon, null); // no contact details
         }
 
         @Override

@@ -47,7 +47,7 @@ repositories {
 }
 
 dependencies {
-    paperweight.paperDevBundle("26.3.build.205-stable")
+    paperweight.paperDevBundle("26.4.1.build.88-beta")
 
     // Shipped by the Paper server's libraries/ at runtime: compile against them,
     // but don't bundle them, so plugins see the exact versions Paper uses.

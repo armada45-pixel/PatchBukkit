@@ -407,8 +407,8 @@ public final class CommandBridge {
         }
 
         try {
-            if (server.getCommands() != null && server.getCommands().getDispatcher() != null) {
-                var nmsDispatcher = server.getCommands().getDispatcher();
+            if (server.getCommands() != null && server.getCommands().upstreamDispatcher != null) {
+                var nmsDispatcher = server.getCommands().upstreamDispatcher;
                 if (nmsDispatcher.getRoot() != null) {
                     for (var child : nmsDispatcher.getRoot().getChildren()) {
                         if (child instanceof LiteralCommandNode<?> lit) {
@@ -604,8 +604,8 @@ public final class CommandBridge {
                     String raw = fullCommand.startsWith("/") ? fullCommand.substring(1) : fullCommand;
                     var nmsCommands = HeadlessPaperServer.get().getCommands();
                     var nmsSource = org.bukkit.craftbukkit.command.VanillaCommandWrapper.getListener(sender);
-                    var parseResults = nmsCommands.getDispatcher().parse(raw, nmsSource);
-                    var suggestions = nmsCommands.getDispatcher()
+                    var parseResults = nmsCommands.upstreamDispatcher.parse(raw, nmsSource);
+                    var suggestions = nmsCommands.upstreamDispatcher
                         .getCompletionSuggestions(parseResults)
                         .get(250, java.util.concurrent.TimeUnit.MILLISECONDS);
                     if (suggestions != null && !suggestions.isEmpty()) {

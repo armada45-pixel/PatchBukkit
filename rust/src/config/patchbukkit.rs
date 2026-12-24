@@ -120,7 +120,7 @@ impl Default for DiagnosticsConfig {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub struct PaperConfig {
-    /// Minecraft version (e.g. "26.3")
+    /// Minecraft version (e.g. "26.4.1")
     #[serde(default = "default_paper_version")]
     pub version: String,
     /// Paper build number for `version`
@@ -131,8 +131,8 @@ pub struct PaperConfig {
     pub auto_download: bool,
 }
 
-pub const DEFAULT_PAPER_VERSION: &str = "26.3";
-pub const DEFAULT_PAPER_BUILD: u32 = 205;
+pub const DEFAULT_PAPER_VERSION: &str = "26.4.1";
+pub const DEFAULT_PAPER_BUILD: u32 = 88;
 
 fn default_paper_version() -> String {
     DEFAULT_PAPER_VERSION.to_string()
@@ -231,8 +231,8 @@ debug-bridge = false
 [paper]
 # The Paper server is downloaded from PaperMC and patched locally on first start.
 # It must target the same Minecraft version as Pumpkin.
-# version = "26.3"
-# build = 205
+# version = "26.4.1"
+# build = 88
 
 # Download Paper automatically if it is not installed yet
 auto-download = true

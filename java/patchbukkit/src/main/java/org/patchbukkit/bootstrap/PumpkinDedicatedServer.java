@@ -31,7 +31,6 @@ import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.level.storage.LevelDataAndDimensions;
 import net.minecraft.world.level.storage.PlayerDataStorage;
 import org.bukkit.World;
-import org.spigotmc.SpigotConfig;
 import patchbukkit.bridge.NativeBridgeFfi;
 import patchbukkit.common.EmptyRequest;
 import patchbukkit.world.GetWorldInfoRequest;
@@ -60,10 +59,14 @@ public final class PumpkinDedicatedServer {
         server.setPreventProxyConnections(settings.getProperties().preventProxyConnections);
 
         io.papermc.paper.command.brigadier.PaperCommands.INSTANCE.setDispatcher(
-            server.getCommands(),
-            net.minecraft.commands.Commands.createValidationContext(server.registryAccess())
+            server.getCommands().upstreamDispatcher,
+            net.minecraft.commands.Commands.createValidationContext()
         );
         io.papermc.paper.command.brigadier.PaperCommands.INSTANCE.setValid();
+
+        // Before CraftServer, which reads them (26.4 moved the spigot.yml settings here).
+        server.paperConfigurations.initializeGlobalConfiguration(server);
+        server.paperConfigurations.initializeWorldDefaultsConfiguration(server.registryAccess());
 
         PlayerDataStorage pds = getPlayerDataStorage(server);
         // Creates the real CraftServer (PlayerList's constructor does
@@ -74,7 +77,7 @@ public final class PumpkinDedicatedServer {
         try {
             Field field = org.bukkit.craftbukkit.CraftServer.class.getDeclaredField("bukkitVersion");
             field.setAccessible(true);
-            field.set(server.server, "26.3-R0.1-SNAPSHOT");
+            field.set(server.server, "26.4.1-R0.1-SNAPSHOT");
             server.server.minimumAPI = org.bukkit.craftbukkit.util.ApiVersion.FLATTENING;
         } catch (Throwable ignored) {
         }
@@ -95,10 +98,6 @@ public final class PumpkinDedicatedServer {
                 }
             } catch (Throwable ignored) {}
         }
-
-        SpigotConfig.init((java.io.File) server.options.valueOf("spigot-settings"));
-        server.paperConfigurations.initializeGlobalConfiguration(server.registryAccess());
-        server.paperConfigurations.initializeWorldDefaultsConfiguration(server.registryAccess());
 
         // Initialize ServerConnectionListener with a dummy bound channel so packet libraries
         // (such as PacketEvents / ProtocolLib) see isServerBound() == true and inject their
