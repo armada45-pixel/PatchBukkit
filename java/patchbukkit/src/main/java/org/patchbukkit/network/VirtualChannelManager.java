@@ -674,15 +674,6 @@ public final class VirtualChannelManager {
             channel.fireInbound(configAck);
 
             // 6. Bind authentic Paper outbound encoder & terminal connection handler for PLAY state.
-            for (String handlerName : new java.util.ArrayList<>(channel.pipeline().names())) {
-                if (!PatchBukkitVirtualChannel.isDefaultHandlerName(handlerName)) {
-                    if (handlerName.contains("encoder") && channel.pipeline().get("pre-" + handlerName) == null) {
-                        channel.pipeline().addBefore(handlerName, "pre-" + handlerName, new io.netty.channel.ChannelOutboundHandlerAdapter());
-                    } else if (handlerName.contains("decoder") && channel.pipeline().get("pre-" + handlerName) == null) {
-                        channel.pipeline().addAfter(handlerName, "pre-" + handlerName, new io.netty.channel.ChannelInboundHandlerAdapter());
-                    }
-                }
-            }
             if (channel.pipeline().get("encoder") != null) {
                 channel.pipeline().replace("encoder", "encoder", new net.minecraft.network.PacketEncoder<>(outboundProtocol));
             }
