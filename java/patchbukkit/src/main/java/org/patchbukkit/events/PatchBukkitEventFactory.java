@@ -118,9 +118,7 @@ public class PatchBukkitEventFactory {
         if (event instanceof com.destroystokyo.paper.event.server.ServerTickStartEvent) {
             org.patchbukkit.bootstrap.SchedulerBridge.onServerTick();
         }
-        if (event instanceof org.bukkit.event.player.AsyncPlayerChatEvent apce) {
-            dispatchPaperAsyncChatEvent(apce, pluginName);
-        } else if (event instanceof org.bukkit.event.player.PlayerMoveEvent pme) {
+        if (event instanceof org.bukkit.event.player.PlayerMoveEvent pme) {
             dispatchPaperPlayerJumpEvent(pme, pluginName);
         } else if (event instanceof org.bukkit.event.player.AsyncPlayerPreLoginEvent apple) {
             dispatchPaperPlayerConnectionValidateLoginEvent(apple, pluginName);
@@ -146,6 +144,9 @@ public class PatchBukkitEventFactory {
             }
         } finally {
             if (unhide != null) unhide.run();
+        }
+        if (event instanceof org.bukkit.event.player.AsyncPlayerChatEvent apce) {
+            dispatchPaperAsyncChatEvent(apce, pluginName);
         }
         if (event instanceof org.bukkit.event.entity.CreatureSpawnEvent cse
             && cse.getEntity() instanceof org.bukkit.craftbukkit.entity.CraftEntity spawned) {
@@ -281,28 +282,43 @@ public class PatchBukkitEventFactory {
         if (playerEvent.isCancelled()) epie.setCancelled(true);
     }
 
+    private static final String DEFAULT_CHAT_FORMAT = "<%1$s> %2$s";
+
+    /**
+     * Runs after the legacy listeners, as in Paper. Pumpkin can only broadcast its own chat line, so when a plugin changed
+     * the format, the renderer, the viewers or the display name, the rendered lines are sent here and Pumpkin's is cancelled.
+     */
     private static void dispatchPaperAsyncChatEvent(
         org.bukkit.event.player.AsyncPlayerChatEvent apce,
         String pluginName
     ) {
         try {
-            org.bukkit.plugin.RegisteredListener[] paperListeners =
-                io.papermc.paper.event.player.AsyncChatEvent.getHandlerList().getRegisteredListeners();
-            if (paperListeners.length == 0) return;
+            var legacy = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection();
+            Player player = apce.getPlayer();
+            String format = apce.getFormat();
+            var defaultRenderer = io.papermc.paper.chat.ChatRenderer.defaultRenderer();
+            io.papermc.paper.chat.ChatRenderer renderer = DEFAULT_CHAT_FORMAT.equals(format)
+                ? defaultRenderer
+                : (source, displayName, message, viewer) -> legacy.deserialize(
+                    String.format(format, legacy.serialize(displayName), legacy.serialize(message)));
+            java.util.Set<net.kyori.adventure.audience.Audience> viewers = new java.util.HashSet<>(apce.getRecipients());
+            viewers.add(Bukkit.getConsoleSender());
 
-            Component initialMsg = Component.text(apce.getMessage());
+            Component initialMsg = legacy.deserialize(apce.getMessage());
             io.papermc.paper.event.player.AsyncChatEvent paperChat =
                 new io.papermc.paper.event.player.AsyncChatEvent(
                     true,
-                    apce.getPlayer(),
-                    new java.util.HashSet<>(apce.getRecipients()),
-                    io.papermc.paper.chat.ChatRenderer.defaultRenderer(),
+                    player,
+                    viewers,
+                    renderer,
                     initialMsg,
                     initialMsg,
                     net.kyori.adventure.chat.SignedMessage.system(apce.getMessage(), initialMsg)
                 );
+            paperChat.setCancelled(apce.isCancelled());
 
-            for (org.bukkit.plugin.RegisteredListener listener : paperListeners) {
+            for (org.bukkit.plugin.RegisteredListener listener :
+                    io.papermc.paper.event.player.AsyncChatEvent.getHandlerList().getRegisteredListeners()) {
                 if (pluginName != null && !pluginName.isEmpty() && !listener.getPlugin().getName().equals(pluginName)) {
                     continue;
                 }
@@ -314,17 +330,29 @@ public class PatchBukkitEventFactory {
                 }
             }
 
-            if (paperChat.isCancelled()) {
-                apce.setCancelled(true);
+            apce.setCancelled(paperChat.isCancelled());
+            if (paperChat.isCancelled()) return;
+            Component message = paperChat.message();
+            java.util.Set<net.kyori.adventure.audience.Audience> everyone = new java.util.HashSet<>(Bukkit.getOnlinePlayers());
+            everyone.add(Bukkit.getConsoleSender());
+            String plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(message);
+            apce.setMessage(legacy.serialize(message));
+            if (paperChat.renderer() == defaultRenderer
+                    && viewers.equals(everyone)
+                    && player.displayName().equals(Component.text(player.getName()))
+                    && message.equals(Component.text(plain))) {
+                return;
             }
-            if (!initialMsg.equals(paperChat.message())) {
-                apce.setMessage(
-                    net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
-                        .serialize(paperChat.message())
-                );
+            apce.setCancelled(true);
+            for (net.kyori.adventure.audience.Audience viewer : viewers) {
+                try {
+                    viewer.sendMessage(paperChat.renderer().render(player, player.displayName(), message, viewer));
+                } catch (Throwable ex) {
+                    LOGGER.log(Level.SEVERE, "Could not render a chat line", ex);
+                }
             }
         } catch (Throwable t) {
-            LOGGER.log(Level.FINE, "Failed to dispatch Paper AsyncChatEvent", t);
+            LOGGER.log(Level.WARNING, "Failed to dispatch Paper AsyncChatEvent", t);
         }
     }
 
@@ -879,10 +907,9 @@ public class PatchBukkitEventFactory {
                 var ev = event.getPrepareInventoryResult();
                 yield createGenericBukkitEvent("org.bukkit.event.inventory.PrepareInventoryResultEvent", ev);
             }
-            case PREPARE_ITEM_CRAFT -> {
-                var ev = event.getPrepareItemCraft();
-                yield createGenericBukkitEvent("org.bukkit.event.inventory.PrepareItemCraftEvent", ev);
-            }
+            // shortcut: not fired. Pumpkin tells neither the grid nor the recipe, and without them every listener throws.
+            // Upgrade when Pumpkin's event carries the grid (plugins that take the result away by permission need it).
+            case PREPARE_ITEM_CRAFT -> null;
             case PREPARE_SMITHING -> {
                 var ev = event.getPrepareSmithing();
                 yield createGenericBukkitEvent("org.bukkit.event.inventory.PrepareSmithingEvent", ev);
@@ -1328,6 +1355,7 @@ public class PatchBukkitEventFactory {
                         .movePlayerToWorld(cp.getHandle(), cw.getHandle());
                     cp.getHandle().setPosRaw(ev.getPosX(), ev.getPosY(), ev.getPosZ());
                     cp.getHandle().setYRot(ev.getYaw());
+                    cp.getHandle().setYHeadRot(ev.getYaw());
                     cp.getHandle().setXRot(ev.getPitch());
                 }
                 yield new org.bukkit.event.player.PlayerChangedWorldEvent(player, fromWorld != null ? fromWorld : defaultWorld());
@@ -1552,6 +1580,7 @@ public class PatchBukkitEventFactory {
                 if (player instanceof org.bukkit.craftbukkit.entity.CraftPlayer cp) {
                     cp.getHandle().setPosRaw(ev.getToX(), ev.getToY(), ev.getToZ());
                     cp.getHandle().setYRot(ev.getToYaw());
+                    cp.getHandle().setYHeadRot(ev.getToYaw());
                     cp.getHandle().setXRot(ev.getToPitch());
                 }
                 Location from = new Location(player.getWorld(), ev.getFromX(), ev.getFromY(), ev.getFromZ(), ev.getFromYaw(), ev.getFromPitch());
@@ -2545,12 +2574,16 @@ public class PatchBukkitEventFactory {
                             .setAmount(pece.getAmount())
                     )
                 );
-                case org.bukkit.event.player.PlayerCommandPreprocessEvent pcpe -> resp.setData(
-                    Event.newBuilder().setPlayerCommandPreprocess(
-                        PlayerCommandPreprocessEvent.newBuilder()
-                            .setCommand(pcpe.getMessage().startsWith("/") ? pcpe.getMessage().substring(1) : pcpe.getMessage())
-                    )
-                );
+                case org.bukkit.event.player.PlayerCommandPreprocessEvent pcpe -> {
+                    String command = pcpe.getMessage().startsWith("/") ? pcpe.getMessage().substring(1) : pcpe.getMessage();
+                    resp.setData(
+                        Event.newBuilder().setPlayerCommandPreprocess(
+                            PlayerCommandPreprocessEvent.newBuilder()
+                                .setCommand(org.patchbukkit.bootstrap.CommandBridge.withoutVanillaNamespace(command))
+                                .setPluginCommand(org.patchbukkit.bootstrap.CommandBridge.replacesVanilla(command))
+                        )
+                    );
+                }
                 case org.bukkit.event.server.ServerCommandEvent sce -> resp.setData(
                     Event.newBuilder().setServerCommand(
                         ServerCommandEvent.newBuilder()

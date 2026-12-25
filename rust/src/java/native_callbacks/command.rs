@@ -1,10 +1,27 @@
 use std::sync::{LazyLock, Mutex};
 
 use crate::{
-    commands::register_java_wit_command, proto::patchbukkit::command::RegisterCommandRequest,
+    commands::register_java_wit_command,
+    java::native_callbacks::utils::with_player_uuid,
+    proto::patchbukkit::command::{ExecuteCommandRequest, RegisterCommandRequest},
+    wit::WitServerCommandSender,
 };
 
 static COMMAND_REGISTER_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+pub fn ffi_native_bridge_execute_command_impl(request: ExecuteCommandRequest) -> Option<()> {
+    let ctx = super::CALLBACK_CONTEXT.get()?;
+    // The command can fire events on another thread while this one waits for it.
+    let _call = crate::java::jvm::worker::enter_host_call();
+    if request.player_uuid.is_empty() {
+        ctx.server
+            .execute_command(&request.command, WitServerCommandSender::Console);
+    } else {
+        let uuid = uuid::Uuid::parse_str(&request.player_uuid).ok()?;
+        with_player_uuid(uuid, |player| player.perform_command(&request.command));
+    }
+    Some(())
+}
 
 pub fn ffi_native_bridge_register_command_impl(request: RegisterCommandRequest) -> Option<()> {
     let Some(context) = super::CALLBACK_CONTEXT.get() else {

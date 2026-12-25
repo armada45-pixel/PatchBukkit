@@ -95,6 +95,11 @@ fn set_custom_data_bytes(stack: &WitItemStack, data: &[u8]) {
     }
 }
 
+/// The stack with every component, or nothing: unlike `proto_item_to_wit` it never falls back to a partial one.
+pub(crate) fn proto_item_to_wit_exact(proto: &ProtoItemStack) -> Option<WitItemStack> {
+    bytes_to_tree(&proto.item_nbt).and_then(|tree| WitItemStack::from_nbt(&tree))
+}
+
 pub(crate) fn proto_item_to_wit(proto: Option<&ProtoItemStack>) -> Option<WitItemStack> {
     let proto = proto?;
     if proto.amount == 0 || proto.r#type.is_empty() {

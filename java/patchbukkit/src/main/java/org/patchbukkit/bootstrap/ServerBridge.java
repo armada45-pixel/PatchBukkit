@@ -144,6 +144,18 @@ public final class ServerBridge {
                 .visit(Advice.to(OnGetIpBansAdvice.class).on(
                     ElementMatchers.named("getIPBans").and(ElementMatchers.takesNoArguments())
                 ))
+                .visit(Advice.to(OnAddRecipeAdvice.class).on(
+                    ElementMatchers.named("addRecipe").and(ElementMatchers.takesArguments(1))
+                ))
+                .visit(Advice.to(OnAddRecipesAdvice.class).on(
+                    ElementMatchers.named("addRecipes").and(ElementMatchers.takesArguments(1))
+                ))
+                .visit(Advice.to(OnRemoveRecipeAdvice.class).on(
+                    ElementMatchers.named("removeRecipe").and(ElementMatchers.takesArguments(1))
+                ))
+                .visit(Advice.to(OnRemoveRecipesAdvice.class).on(
+                    ElementMatchers.named("removeRecipes").and(ElementMatchers.takesArguments(1))
+                ))
                 .visit(Advice.to(OnBanIpAdvice.class).on(
                     ElementMatchers.named("banIP").and(ElementMatchers.takesArguments(String.class))
                 ))
@@ -346,6 +358,64 @@ public final class ServerBridge {
         } finally {
             SYNCING.set(false);
         }
+    }
+
+    /**
+     * Pumpkin matches the crafting grid itself, so a plugin's recipe has to exist there too.
+     * shortcut: shaped and shapeless recipes only; add furnace, smithing and stonecutter ones when a plugin needs them.
+     */
+    public static void pushRecipeToPumpkin(org.bukkit.inventory.Recipe recipe) {
+        if (!NativeFastPathFfi.isInitialized()) return;
+        try {
+            var request = patchbukkit.itemstack.RegisterRecipeRequest.newBuilder();
+            if (recipe instanceof org.bukkit.inventory.ShapedRecipe shaped) {
+                String[] shape = shaped.getShape();
+                var choices = shaped.getChoiceMap();
+                request.setKey(shaped.getKey().toString()).setWidth(shape[0].length());
+                for (String row : shape) {
+                    for (char symbol : row.toCharArray()) request.addIngredients(recipeChoice(choices.get(symbol)));
+                }
+            } else if (recipe instanceof org.bukkit.inventory.ShapelessRecipe shapeless) {
+                request.setKey(shapeless.getKey().toString());
+                for (var choice : shapeless.getChoiceList()) request.addIngredients(recipeChoice(choice));
+            } else {
+                LOGGER.info("[PatchBukkit] Recipe type not supported by the bridge: " + recipe.getClass().getSimpleName());
+                return;
+            }
+            request.setResult(InventoryBridge.nmsToProto(
+                org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(recipe.getResult())));
+            NativeBridgeFfi.registerRecipe(request.build());
+        } catch (Throwable t) {
+            LOGGER.log(Level.WARNING, "[PatchBukkit] Could not pass a recipe to Pumpkin", t);
+        }
+    }
+
+    private static patchbukkit.itemstack.RecipeChoice recipeChoice(org.bukkit.inventory.RecipeChoice choice) {
+        if (choice == org.bukkit.inventory.RecipeChoice.empty()) choice = null;
+        var proto = patchbukkit.itemstack.RecipeChoice.newBuilder();
+        java.util.List<org.bukkit.inventory.ItemStack> stacks = switch (choice) {
+            case null -> java.util.List.of();
+            case org.bukkit.inventory.RecipeChoice.ExactChoice exact -> {
+                proto.setExact(true);
+                yield exact.getChoices();
+            }
+            case org.bukkit.inventory.RecipeChoice.MaterialChoice materials ->
+                materials.getChoices().stream().map(org.bukkit.inventory.ItemStack::new).toList();
+            case org.bukkit.inventory.RecipeChoice.ItemTypeChoice types ->
+                types.itemTypes().resolve(org.bukkit.Registry.ITEM).stream()
+                    .map(org.bukkit.inventory.ItemType::createItemStack).toList();
+            default -> throw new IllegalArgumentException("ingredient type " + choice.getClass().getSimpleName());
+        };
+        for (var stack : stacks) {
+            proto.addStacks(InventoryBridge.nmsToProto(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(stack)));
+        }
+        return proto.build();
+    }
+
+    public static void removeRecipeFromPumpkin(org.bukkit.NamespacedKey key) {
+        if (key == null || !NativeFastPathFfi.isInitialized()) return;
+        NativeBridgeFfi.removeRecipe(
+            patchbukkit.itemstack.RemoveRecipeRequest.newBuilder().setKey(key.toString()).build());
     }
 
     public static void pushBroadcastToPumpkin(Component message, String permission) {
@@ -985,6 +1055,34 @@ public final class ServerBridge {
         @Advice.OnMethodExit
         public static void onExit(@Advice.Return(readOnly = false) Set<String> ips) {
             ips = ServerBridge.getIpBansFromPumpkin(ips);
+        }
+    }
+
+    public static final class OnAddRecipeAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.Argument(0) org.bukkit.inventory.Recipe recipe, @Advice.Return boolean added) {
+            if (added) ServerBridge.pushRecipeToPumpkin(recipe);
+        }
+    }
+
+    public static final class OnAddRecipesAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.Argument(0) Iterable<org.bukkit.inventory.Recipe> recipes) {
+            for (org.bukkit.inventory.Recipe recipe : recipes) ServerBridge.pushRecipeToPumpkin(recipe);
+        }
+    }
+
+    public static final class OnRemoveRecipeAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.Argument(0) org.bukkit.NamespacedKey key) {
+            ServerBridge.removeRecipeFromPumpkin(key);
+        }
+    }
+
+    public static final class OnRemoveRecipesAdvice {
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.Argument(0) Iterable<org.bukkit.NamespacedKey> keys) {
+            for (org.bukkit.NamespacedKey key : keys) ServerBridge.removeRecipeFromPumpkin(key);
         }
     }
 

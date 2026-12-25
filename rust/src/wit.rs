@@ -53,7 +53,12 @@ pub use self::pumpkin::plugin::player::{
     Player as WitPlayer, PlayerAbilities as WitPlayerAbilities, PlayerWeather as WitPlayerWeather,
     SocketTeardownPolicy as WitSocketTeardownPolicy,
 };
-pub use self::pumpkin::plugin::server::{Dimension as WitDimension, Server as WitServer};
+pub use self::pumpkin::plugin::recipe::{
+    CraftingRecipe as WitCraftingRecipe, RecipeChoice as WitRecipeChoice,
+};
+pub use self::pumpkin::plugin::server::{
+    CommandSender as WitServerCommandSender, Dimension as WitDimension, Server as WitServer,
+};
 pub use self::pumpkin::plugin::sounds::{Sound as WitSound, SoundCategory as WitSoundCategory};
 pub use self::pumpkin::plugin::status_effect::{
     StatusEffectInstance as WitStatusEffectInstance, StatusEffectType as WitStatusEffectType,

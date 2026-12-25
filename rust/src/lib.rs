@@ -155,6 +155,12 @@ pub fn on_load_wit(context: WitContext) -> Result<(), String> {
                 );
                 register_wit_event(
                     &context_clone,
+                    WitEventType::PlayerCommandPreprocess,
+                    WitEventPriority::Normal,
+                    true,
+                );
+                register_wit_event(
+                    &context_clone,
                     WitEventType::InventoryClose,
                     WitEventPriority::Normal,
                     false,

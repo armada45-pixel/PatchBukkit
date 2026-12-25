@@ -35,15 +35,27 @@ fn tag_id(tag: &NbtTag) -> u8 {
 }
 
 fn write_string(out: &mut Vec<u8>, value: &str) -> Option<()> {
-    let len = u16::try_from(value.len()).ok()?;
+    let bytes = simd_cesu8::mutf8::encode(value);
+    let len = u16::try_from(bytes.len()).ok()?;
     out.extend_from_slice(&len.to_be_bytes());
-    out.extend_from_slice(value.as_bytes());
+    out.extend_from_slice(&bytes);
     Some(())
 }
 
 fn write_len(out: &mut Vec<u8>, len: usize) -> Option<()> {
     out.extend_from_slice(&i32::try_from(len).ok()?.to_be_bytes());
     Some(())
+}
+
+/// The element inside a list wrapper `{"": element}`.
+fn wrapped_element(tag: &NbtTag) -> Option<u32> {
+    match tag {
+        NbtTag::Compound(entries) => match entries.as_slice() {
+            [entry] if entry.key.is_empty() => Some(entry.value),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn write_payload(tree: &NbtTree, index: u32, out: &mut Vec<u8>, depth: usize) -> Option<()> {
@@ -63,17 +75,31 @@ fn write_payload(tree: &NbtTree, index: u32, out: &mut Vec<u8>, depth: usize) ->
         }
         NbtTag::StringTag(v) => write_string(out, v)?,
         NbtTag::ListTag(items) => {
-            let element_id = match items.first() {
-                Some(first) => tag_id(tree.tags.get(*first as usize)?),
-                None => TAG_END,
+            let mut ids = Vec::with_capacity(items.len());
+            for item in items {
+                ids.push(tag_id(tree.tags.get(*item as usize)?));
+            }
+            let first = ids.first().copied().unwrap_or(TAG_END);
+            // Minecraft writes a mixed list as compounds, with the other elements wrapped as {"": element}.
+            let element_id = if ids.iter().all(|id| *id == first) {
+                first
+            } else {
+                TAG_COMPOUND
             };
             out.push(element_id);
             write_len(out, items.len())?;
-            for item in items {
-                if tag_id(tree.tags.get(*item as usize)?) != element_id {
-                    return None;
+            for (item, id) in items.iter().zip(ids) {
+                let wrap = element_id == TAG_COMPOUND
+                    && (id != TAG_COMPOUND
+                        || wrapped_element(tree.tags.get(*item as usize)?).is_some());
+                if wrap {
+                    out.push(id);
+                    write_string(out, "")?;
                 }
                 write_payload(tree, *item, out, depth + 1)?;
+                if wrap {
+                    out.push(TAG_END);
+                }
             }
         }
         NbtTag::Compound(entries) => {
@@ -139,7 +165,8 @@ impl Reader<'_> {
 
     fn string(&mut self) -> Option<String> {
         let len = usize::from(u16::from_be_bytes(self.array()?));
-        String::from_utf8(self.take(len)?.to_vec()).ok()
+        let bytes = self.take(len)?;
+        Some(simd_cesu8::mutf8::decode(bytes).ok()?.into_owned())
     }
 
     fn push(&mut self, tag: NbtTag) -> Option<u32> {
@@ -174,7 +201,8 @@ impl Reader<'_> {
                 }
                 let mut items = Vec::with_capacity(len);
                 for _ in 0..len {
-                    items.push(self.payload(element_id, depth + 1)?);
+                    let item = self.payload(element_id, depth + 1)?;
+                    items.push(wrapped_element(&self.tags[item as usize]).unwrap_or(item));
                 }
                 NbtTag::ListTag(items)
             }
@@ -228,4 +256,50 @@ pub fn bytes_to_tree(data: &[u8]) -> Option<NbtTree> {
         root,
         tags: reader.tags,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_lists_and_emoji_survive_the_round_trip() {
+        let tree = NbtTree {
+            root: 4,
+            tags: vec![
+                NbtTag::StringTag(String::new()),
+                NbtTag::StringTag("\u{1F600} \u{e01}".to_string()),
+                NbtTag::Compound(vec![NbtEntry {
+                    key: "text".to_string(),
+                    value: 1,
+                }]),
+                NbtTag::ListTag(vec![0, 2]),
+                NbtTag::Compound(vec![NbtEntry {
+                    key: "lore".to_string(),
+                    value: 3,
+                }]),
+            ],
+        };
+        let bytes = tree_to_bytes(&tree).expect("a mixed list can be written");
+        // One list of two compounds, the first of them {"": ""}.
+        assert_eq!(
+            bytes[3..20],
+            *b"\x09\x00\x04lore\x0a\x00\x00\x00\x02\x08\x00\x00\x00\x00"
+        );
+        let back = bytes_to_tree(&bytes).expect("it can be read back");
+        let NbtTag::Compound(root) = &back.tags[back.root as usize] else {
+            panic!("root")
+        };
+        let NbtTag::ListTag(lore) = &back.tags[root[0].value as usize] else {
+            panic!("lore")
+        };
+        assert!(matches!(&back.tags[lore[0] as usize], NbtTag::StringTag(s) if s.is_empty()));
+        let NbtTag::Compound(line) = &back.tags[lore[1] as usize] else {
+            panic!("line")
+        };
+        assert!(
+            matches!(&back.tags[line[0].value as usize], NbtTag::StringTag(s) if s == "\u{1F600} \u{e01}")
+        );
+        assert_eq!(tree_to_bytes(&back), Some(bytes));
+    }
 }

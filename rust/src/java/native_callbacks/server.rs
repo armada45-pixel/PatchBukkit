@@ -1,9 +1,10 @@
 use std::sync::{LazyLock, Mutex};
 
 use crate::{
-    java::native_callbacks::CALLBACK_CONTEXT,
+    java::native_callbacks::{CALLBACK_CONTEXT, itemstack::proto_item_to_wit_exact},
     proto::patchbukkit::{
         common::{EmptyRequest, Uuid as ProtoUuid},
+        itemstack::{RegisterRecipeRequest, RemoveRecipeRequest},
         server::{
             BanEntryProto, BroadcastMessageRequest, CreateWorldRequest, CreateWorldResponse,
             GetBanListRequest, GetBanListResponse, GetOperatorsResponse, GetWhitelistResponse,
@@ -16,9 +17,9 @@ use crate::{
         },
     },
     wit::{
-        WitBanIpOptions, WitBanPlayerOptions, WitDimension, WitGameMode, WitPermissionLevel,
-        WitTextComponent, from_wit_uuid, gamemode_to_bukkit_str, perm_level_from_i32,
-        perm_level_to_i32, to_wit_uuid,
+        WitBanIpOptions, WitBanPlayerOptions, WitCraftingRecipe, WitDimension, WitGameMode,
+        WitPermissionLevel, WitRecipeChoice, WitTextComponent, from_wit_uuid,
+        gamemode_to_bukkit_str, perm_level_from_i32, perm_level_to_i32, to_wit_uuid,
     },
 };
 
@@ -201,6 +202,39 @@ pub fn ffi_native_bridge_shutdown_server_impl(request: ShutdownServerRequest) ->
     ctx.runtime.spawn(async move {
         let _ = server.shutdown(request.save);
     });
+    Some(())
+}
+
+pub fn ffi_native_bridge_register_recipe_impl(request: RegisterRecipeRequest) -> Option<()> {
+    let manager = CALLBACK_CONTEXT.get()?.server.get_recipe_manager();
+    if let Some(recipe) = to_wit_recipe(&request) {
+        manager.register_crafting(&request.key, recipe);
+    } else {
+        // A partly converted item could be crafted from a cheaper one, or lose what makes it special.
+        tracing::warn!("Recipe '{}' has an item Pumpkin cannot read", request.key);
+        manager.unregister_crafting(&request.key);
+    }
+    Some(())
+}
+
+fn to_wit_recipe(request: &RegisterRecipeRequest) -> Option<WitCraftingRecipe> {
+    let ingredients = request.ingredients.iter().map(|choice| {
+        let stacks = choice.stacks.iter().map(proto_item_to_wit_exact);
+        Some(WitRecipeChoice {
+            stacks: stacks.collect::<Option<_>>()?,
+            exact: choice.exact,
+        })
+    });
+    Some(WitCraftingRecipe {
+        width: request.width,
+        ingredients: ingredients.collect::<Option<_>>()?,
+        output: proto_item_to_wit_exact(request.result.as_ref()?)?,
+    })
+}
+
+pub fn ffi_native_bridge_remove_recipe_impl(request: RemoveRecipeRequest) -> Option<()> {
+    let manager = CALLBACK_CONTEXT.get()?.server.get_recipe_manager();
+    manager.unregister_crafting(&request.key);
     Some(())
 }
 

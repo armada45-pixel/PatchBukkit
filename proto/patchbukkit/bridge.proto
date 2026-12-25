@@ -112,6 +112,7 @@ service NativeBridge {
   rpc GetPatchBukkitConfig(patchbukkit.common.EmptyRequest) returns (patchbukkit.config.GetPatchBukkitConfigResponse);
 
   rpc RegisterCommand(patchbukkit.command.RegisterCommandRequest) returns (google.protobuf.Empty);
+  rpc ExecuteCommand(patchbukkit.command.ExecuteCommandRequest) returns (google.protobuf.Empty);
 
   rpc GetWorldInfo(patchbukkit.world.GetWorldInfoRequest) returns (patchbukkit.world.GetWorldInfoResponse);
   rpc SetWorldTime(patchbukkit.world.SetWorldTimeRequest) returns (google.protobuf.Empty);
@@ -141,6 +142,8 @@ service NativeBridge {
   rpc SetServerTickRate(patchbukkit.server.SetServerTickRateRequest) returns (google.protobuf.Empty);
 
   rpc ShutdownServer(patchbukkit.server.ShutdownServerRequest) returns (google.protobuf.Empty);
+  rpc RegisterRecipe(patchbukkit.itemstack.RegisterRecipeRequest) returns (google.protobuf.Empty);
+  rpc RemoveRecipe(patchbukkit.itemstack.RemoveRecipeRequest) returns (google.protobuf.Empty);
   rpc BroadcastMessage(patchbukkit.server.BroadcastMessageRequest) returns (google.protobuf.Empty);
 
   rpc GetWhitelist(patchbukkit.common.EmptyRequest) returns (patchbukkit.server.GetWhitelistResponse);

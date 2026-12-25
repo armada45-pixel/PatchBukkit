@@ -354,6 +354,8 @@ public final class NativeFastPathFfi {
             // While Paper takes the entity out of a level, a listener can ask where it is; Paper refuses to move it then.
             if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread() && !handle.moonrise$isUpdatingSectionStatus()) handle.setPosRaw(x, y, z);
             handle.setYRot(yaw);
+            // Bukkit's yaw of a living entity, and the direction it looks in, are its head's; a new one starts at random.
+            handle.setYHeadRot(yaw);
             handle.setXRot(pitch);
             handle.setDeltaMovement(vx, vy, vz);
             return true;

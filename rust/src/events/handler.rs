@@ -4430,12 +4430,23 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
             let proto_data = Data::PlayerCommandPreprocess(PlayerCommandPreprocessEvent {
                 player_uuid: wit_player_proto_uuid(&data.player),
                 command: data.command.clone(),
+                plugin_command: false,
             });
             if let Some(resp) = dispatch_event(proto_data, Some(&data.player)) {
                 data.cancelled |= resp.cancelled;
                 if let Some(ev_data) = resp.data.and_then(|d| d.data) {
                     match ev_data {
                         Data::PlayerCommandPreprocess(ev) if !ev.command.is_empty() => {
+                            // Pumpkin's own `/gamemode` would answer, and refuse everyone but operators.
+                            if ev.plugin_command && !data.cancelled {
+                                tracing::info!(
+                                    "Player ({}): executed command /{}",
+                                    data.player.get_name(),
+                                    ev.command
+                                );
+                                crate::commands::run_player_command(&data.player, &ev.command);
+                                data.cancelled = true;
+                            }
                             data.command = ev.command;
                         }
                         _ => {}

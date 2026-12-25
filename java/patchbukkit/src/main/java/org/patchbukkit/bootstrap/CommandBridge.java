@@ -19,6 +19,7 @@ import net.bytebuddy.dynamic.loading.ClassReloadingStrategy;
 import net.bytebuddy.matcher.ElementMatchers;
 import org.bukkit.command.Command;
 import org.bukkit.craftbukkit.CraftServer;
+import org.patchbukkit.bridge.NativeFastPathFfi;
 import patchbukkit.bridge.NativeBridgeFfi;
 import patchbukkit.command.RegisterCommandRequest;
 
@@ -31,6 +32,11 @@ public final class CommandBridge {
     private static final Logger LOGGER = Logger.getLogger("PatchBukkit");
     private static final Set<String> REGISTERED_COMMANDS = ConcurrentHashMap.newKeySet();
     private static final Set<String> VANILLA_COMMANDS = ConcurrentHashMap.newKeySet();
+
+    /** Vanilla commands from Java that Pumpkin is running now. */
+    private static final Set<String> IN_PUMPKIN = ConcurrentHashMap.newKeySet();
+    /** Set while Pumpkin hands a command to Java, so that it is not sent back; cleared by the first dispatch. */
+    private static final ThreadLocal<Boolean> FROM_PUMPKIN = ThreadLocal.withInitial(() -> false);
 
     private CommandBridge() {}
 
@@ -64,10 +70,15 @@ public final class CommandBridge {
         BridgePatcher.register(
             CraftServer.class,
             "CommandBridge",
-            builder -> builder.visit(Advice.to(SyncCommandsAdvice.class).on(
-                ElementMatchers.named("syncCommands")
-                    .and(ElementMatchers.takesNoArguments())
-            ))
+            builder -> builder
+                .visit(Advice.to(SyncCommandsAdvice.class).on(
+                    ElementMatchers.named("syncCommands")
+                        .and(ElementMatchers.takesNoArguments())
+                ))
+                .visit(Advice.to(DispatchCommandAdvice.class).on(
+                    ElementMatchers.named("dispatchCommand")
+                        .and(ElementMatchers.takesArguments(org.bukkit.command.CommandSender.class, String.class))
+                ))
         );
 
         BridgePatcher.register(
@@ -164,6 +175,57 @@ public final class CommandBridge {
         }
     }
 
+    public static class DispatchCommandAdvice {
+        @Advice.OnMethodEnter(skipOn = Advice.OnNonDefaultValue.class)
+        public static boolean onEnter(
+            @Advice.Argument(0) org.bukkit.command.CommandSender sender,
+            @Advice.Argument(1) String commandLine
+        ) {
+            return CommandBridge.runVanillaInPumpkin(sender, commandLine);
+        }
+
+        @Advice.OnMethodExit
+        public static void onExit(@Advice.Enter boolean ran, @Advice.Return(readOnly = false) boolean handled) {
+            if (ran) handled = true;
+        }
+    }
+
+    /**
+     * Runs a vanilla command that a plugin dispatches in Pumpkin, which has the real worlds and players; the headless
+     * server's own version changes and tells nobody anything. False when Java has to run it.
+     */
+    public static boolean runVanillaInPumpkin(org.bukkit.command.CommandSender sender, String commandLine) {
+        if (FROM_PUMPKIN.get()) {
+            FROM_PUMPKIN.remove();
+            return false;
+        }
+        if (commandLine == null || !HeadlessPaperServer.isBooted() || !NativeFastPathFfi.isInitialized()) return false;
+        if (!org.bukkit.Bukkit.isPrimaryThread()) return false; // Paper refuses these
+        boolean player = sender instanceof org.bukkit.entity.Player;
+        if (!player && !(sender instanceof org.bukkit.command.ConsoleCommandSender)) return false;
+        String command = commandLine.strip();
+        String label = command.split(" ", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        String bare = label.startsWith("minecraft:") ? label.substring(10) : label;
+        Map<String, Command> known = HeadlessPaperServer.get().server.getCommandMap().getKnownCommands();
+        // shortcut: when a plugin took the name, Pumpkin's node of it runs the plugin, so `minecraft:x` from Java would come
+        // back here for ever; it stays in Java, without effect, until Pumpkin keeps its own command beside the plugin's.
+        if (!(known.get(label) instanceof org.bukkit.craftbukkit.command.VanillaCommandWrapper)
+            || !(known.get(bare) instanceof org.bukkit.craftbukkit.command.VanillaCommandWrapper)
+            || !known.containsKey("minecraft:" + bare)) {
+            return false;
+        }
+        if (!IN_PUMPKIN.add(bare)) return false; // a Brigadier command that took the name dispatches it again
+        try {
+            NativeBridgeFfi.executeCommand(patchbukkit.command.ExecuteCommandRequest.newBuilder()
+                .setPlayerUuid(player ? ((org.bukkit.entity.Player) sender).getUniqueId().toString() : "")
+                .setCommand(bare + command.substring(label.length()))
+                .build());
+        } finally {
+            IN_PUMPKIN.remove(bare);
+        }
+        return true;
+    }
+
     public static class PutForwardingMapAdvice {
         @Advice.OnMethodExit(suppress = Throwable.class)
         public static void onExit(
@@ -212,7 +274,8 @@ public final class CommandBridge {
             clean = clean.substring(1).trim();
         }
         if (clean.isEmpty()) return;
-        putIfMissing(known, clean, command);
+        // WorldEdit's `//calc` is not `/calc`: that name belongs to whichever plugin registers it.
+        if (!startsWithSlash) putIfMissing(known, clean, command);
         putIfMissing(known, "/" + clean, command);
         putIfMissing(known, "//" + clean, command);
         if (fallbackPrefix != null && !fallbackPrefix.isBlank()) {
@@ -496,6 +559,24 @@ public final class CommandBridge {
         return r;
     }
 
+    /** Whether the label belongs to a plugin's command that took the name, or one of its names, from a vanilla command. */
+    public static boolean replacesVanilla(String command) {
+        if (!HeadlessPaperServer.isBooted()) return false;
+        String label = command.split(" ", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        Command known = HeadlessPaperServer.get().server.getCommandMap().getKnownCommands().get(label);
+        return known instanceof org.bukkit.command.PluginIdentifiableCommand
+            && !isVanillaCommand(known)
+            && (VANILLA_COMMANDS.contains(label)
+                || VANILLA_COMMANDS.contains(known.getName().toLowerCase(java.util.Locale.ROOT)));
+    }
+
+    /** Pumpkin has its commands without the namespace only: `/minecraft:give` is its `/give`. */
+    public static String withoutVanillaNamespace(String command) {
+        if (!command.regionMatches(true, 0, "minecraft:", 0, 10)) return command;
+        String bare = command.substring(10);
+        return VANILLA_COMMANDS.contains(bare.split(" ", 2)[0].toLowerCase(java.util.Locale.ROOT)) ? bare : command;
+    }
+
     public static boolean dispatchRaw(String senderUuid, String senderName, boolean isOp, String commandLine) {
         Boolean prevThreadState = HeadlessPaperServer.enterPrimaryThread();
         try {
@@ -527,6 +608,7 @@ public final class CommandBridge {
 
             if (HeadlessPaperServer.isBooted()) {
                 try {
+                    FROM_PUMPKIN.set(true);
                     boolean handled = HeadlessPaperServer.get().server.dispatchCommand(sender, cmdWithoutSlash);
                     LOGGER.info("[PatchBukkit] dispatchCommand('" + commandLabel(cmdWithoutSlash) + "') sender=" + sender.getName()
                         + " (" + sender.getClass().getSimpleName() + ") -> " + handled);
@@ -537,6 +619,8 @@ public final class CommandBridge {
                         + sender.getName() + " (" + sender.getClass().getSimpleName() + ") op=" + sender.isOp());
                 } catch (Throwable t) {
                     LOGGER.log(Level.WARNING, "[PatchBukkit] dispatchCommand threw for '" + commandLabel(cmdWithoutSlash) + "' sender=" + sender.getName(), redacted(t));
+                } finally {
+                    FROM_PUMPKIN.remove();
                 }
                 try {
                     boolean r = HeadlessPaperServer.get().server.getCommandMap().dispatch(sender, cmdWithoutSlash);

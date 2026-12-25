@@ -506,6 +506,7 @@ public final class EntityBridge {
         entity.setUUID(entityUuid);
         entity.setPos(x, y, z);
         entity.setYRot(yaw);
+        entity.setYHeadRot(yaw);
         entity.setXRot(pitch);
         if (customName != null && !customName.isEmpty()) {
             entity.setCustomName(io.papermc.paper.adventure.PaperAdventure.asVanilla(
@@ -844,6 +845,7 @@ public final class EntityBridge {
                     float oyaw = copy.getYRot(), opitch = copy.getXRot();
                     copy.setPos(p.getX(), p.getY(), p.getZ());
                     copy.setYRot(p.getYaw());
+                    copy.setYHeadRot(p.getYaw());
                     copy.setXRot(p.getPitch());
                     // shortcut: once a second and not cancellable (Pumpkin owns the movement); fire per move if a plugin needs that.
                     if (moveListened && (ox != p.getX() || oy != p.getY() || oz != p.getZ())
@@ -953,6 +955,7 @@ public final class EntityBridge {
                 if (loc != null && loc.hasPosition()) {
                     handle.setPosRaw(loc.getPosition().getX(), loc.getPosition().getY(), loc.getPosition().getZ());
                     handle.setYRot(loc.getYaw());
+                    handle.setYHeadRot(loc.getYaw());
                     handle.setXRot(loc.getPitch());
                 }
                 EntityVelocityResponse vel = NativeBridgeFfi.getEntityVelocity(protoUuid);

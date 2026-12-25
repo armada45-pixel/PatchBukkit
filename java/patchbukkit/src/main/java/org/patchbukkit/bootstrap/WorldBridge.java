@@ -35,6 +35,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -51,6 +52,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import org.bukkit.Chunk;
 import org.bukkit.Difficulty;
@@ -134,7 +136,10 @@ public final class WorldBridge {
         try {
             // 1. Intercept Level block, heightmap, and block entity queries/updates
             BridgePatcher.register(Level.class, "WorldBridge", builder -> builder
-                .method(ElementMatchers.named("getBlockState").and(ElementMatchers.takesArguments(BlockPos.class)))
+                .method(ElementMatchers.named("getBlockState").or(ElementMatchers.named("getBlockStateIfLoaded"))
+                    .and(ElementMatchers.takesArguments(BlockPos.class)))
+                .intercept(MethodDelegation.to(LevelInterceptor.class))
+                .method(ElementMatchers.named("clip").and(ElementMatchers.takesArguments(ClipContext.class)))
                 .intercept(MethodDelegation.to(LevelInterceptor.class))
                 .method(ElementMatchers.named("setBlock").and(ElementMatchers.takesArguments(4)))
                 .intercept(MethodDelegation.to(LevelInterceptor.class))
@@ -548,6 +553,14 @@ public final class WorldBridge {
             @Argument(0) BlockPos pos
         ) {
             return WorldBridge.getBlockState(level, pos);
+        }
+
+        /** Moonrise's own version reads the chunk sections, which are empty here; this one asks for each block. */
+        public static BlockHitResult clip(
+            @This Level level,
+            @Argument(0) ClipContext context
+        ) {
+            return level.clip(context, (java.util.function.Predicate<? super org.bukkit.block.Block>) null);
         }
 
         public static boolean setBlock(

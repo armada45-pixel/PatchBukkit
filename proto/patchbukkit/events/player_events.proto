@@ -159,6 +159,8 @@ message PlayerChatEvent {
 message PlayerCommandPreprocessEvent {
   patchbukkit.common.UUID player_uuid = 1;
   string command = 2;
+  // answer only: a plugin's command that Pumpkin has a vanilla command for
+  bool plugin_command = 3;
 }
 
 message PlayerCommandSendEvent {

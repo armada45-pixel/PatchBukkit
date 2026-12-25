@@ -11,3 +11,10 @@ message RegisterCommandRequest {
   string description = 3;
   string plugin_name = 4;
 }
+
+message ExecuteCommandRequest {
+  // empty for the console
+  string player_uuid = 1;
+  // without the leading slash
+  string command = 2;
+}

@@ -70,3 +70,19 @@ message GetEntityEquipmentResponse {
   ItemStack boots = 6;
 }
 
+message RecipeChoice {
+  repeated ItemStack stacks = 1;
+  bool exact = 2;
+}
+
+message RegisterRecipeRequest {
+  string key = 1;
+  // cells per row, 0 for a shapeless recipe
+  uint32 width = 2;
+  repeated RecipeChoice ingredients = 3;
+  ItemStack result = 4;
+}
+
+message RemoveRecipeRequest {
+  string key = 1;
+}

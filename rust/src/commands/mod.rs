@@ -11,8 +11,8 @@ use crate::{
     wit::{
         WitArg, WitArgumentType, WitCommand, WitCommandError, WitCommandNode, WitCommandSender,
         WitCommandSenderType, WitCommandSuggestion, WitCommandSuggestions, WitConsumedArgs,
-        WitContext, WitServer, WitStringType, WitSuggestionRequest, WitTextComponent,
-        cmd_perm_level_to_i32, from_wit_uuid,
+        WitContext, WitPlayer, WitServer, WitStringType, WitSuggestionRequest, WitTextComponent,
+        cmd_perm_level_to_i32, from_wit_uuid, perm_level_to_i32,
     },
 };
 
@@ -183,6 +183,20 @@ pub fn handle_wit_command(
 
     let _ = rx.blocking_recv();
     Ok(1)
+}
+
+/// Runs a command, given without its slash, in Java as this player.
+pub fn run_player_command(player: &WitPlayer, command: &str) {
+    let sender = SimpleCommandSender::Player(
+        from_wit_uuid(player.get_id()).to_string(),
+        player.get_name(),
+        perm_level_to_i32(player.get_permission_level()) >= 2,
+    );
+    match crate::java::jvm::worker::trigger_command_direct(format!("/{command}"), sender) {
+        Some(Ok(())) => {}
+        Some(Err(e)) => tracing::error!("Failed to execute Java command: {e}"),
+        None => tracing::error!("Java is not ready for a player's command"),
+    }
 }
 
 pub fn handle_wit_command_suggestion(
