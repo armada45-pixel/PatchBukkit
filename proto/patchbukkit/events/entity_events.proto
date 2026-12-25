@@ -2,6 +2,7 @@ syntax = "proto3";
 package patchbukkit.events;
 
 import "patchbukkit/common/types.proto";
+import "patchbukkit/itemstack.proto";
 
 option java_multiple_files = true;
 option java_package = "patchbukkit.events";
@@ -30,6 +31,7 @@ message CreatureSpawnEvent {
   double pos_z = 5;
   patchbukkit.common.UUID world_uuid = 6;
   string spawn_reason = 7;
+  patchbukkit.common.UUID entity_uuid = 8;
 }
 
 message CreeperPowerEvent {
@@ -198,6 +200,14 @@ message EntityPickupItemEvent {
   int32 entity_id = 1;
   string item_name = 2;
   uint32 count = 3;
+  // The item entity; absent for XP orbs, arrows and tridents.
+  patchbukkit.common.UUID item_uuid = 4;
+  int32 item_entity_id = 5;
+  double item_x = 6;
+  double item_y = 7;
+  double item_z = 8;
+  // In the reply: what a plugin left on the ground, only when it changed the stack.
+  patchbukkit.itemstack.ItemStack item = 9;
 }
 
 message EntityPlaceEvent {
@@ -424,6 +434,7 @@ message ProjectileHitEvent {
 message ProjectileLaunchEvent {
   int32 entity_id = 1;
   int32 shooter_id = 2;
+  string entity_type = 3;
 }
 
 message EntityToggleSitEvent {

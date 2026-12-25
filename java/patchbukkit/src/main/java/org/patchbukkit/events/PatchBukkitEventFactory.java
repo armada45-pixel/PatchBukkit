@@ -147,6 +147,13 @@ public class PatchBukkitEventFactory {
         } finally {
             if (unhide != null) unhide.run();
         }
+        if (event instanceof org.bukkit.event.entity.CreatureSpawnEvent cse
+            && cse.getEntity() instanceof org.bukkit.craftbukkit.entity.CraftEntity spawned) {
+            // Pumpkin does not have the creature yet: a plugin that removed it (merged into a stack) wants no spawn.
+            if (spawned.getHandle().isRemoved()) cse.setCancelled(true);
+            // Pumpkin never adds a cancelled creature, so its Paper copy would stay behind.
+            else if (cse.isCancelled()) spawned.getHandle().discard();
+        }
         // Before Pumpkin acts on the event (e.g. uses up the placed block), so the tick flush
         // cannot later overwrite that with the stack a listener changed in place.
         org.patchbukkit.bootstrap.InventoryBridge.flushInPlaceChanges();
@@ -200,20 +207,58 @@ public class PatchBukkitEventFactory {
     /**
      * The generic factory gave plugins a pig as the item and STONE as the stack, so plugins that check the item
      * (EssentialsAntiBuild pickup meta-permissions, WorldGuard) judged the wrong thing. Build a real {@code Item} instead.
-     * shortcut: it stands at the picker with an id of its own; Pumpkin's event does not carry the item entity.
+     * It has the UUID of Pumpkin's item, so {@code Item.remove()} removes that one; without it zItemStacker paid the
+     * item out again every tick.
      * Null (nothing fired) for XP orbs, arrows and tridents: Paper fires no EntityPickupItemEvent for those.
      */
     @Nullable
     private static org.bukkit.event.entity.EntityPickupItemEvent entityPickupItem(patchbukkit.events.EntityPickupItemEvent ev) {
         org.bukkit.Material mat = org.bukkit.Material.matchMaterial(ev.getItemName());
         if (mat == null || mat.isAir() || !mat.isItem()) return null;
+        if (!ev.hasItemUuid()) return null;
         if (!(getEntity(ev.getEntityId()) instanceof org.bukkit.entity.LivingEntity picker)) return null;
         var level = ((org.bukkit.craftbukkit.CraftWorld) picker.getWorld()).getHandle();
-        var at = picker.getLocation();
-        var nms = new net.minecraft.world.entity.item.ItemEntity(level, at.getX(), at.getY(), at.getZ(),
-            org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new ItemStack(mat, Math.max(1, ev.getCount()))));
+        var uuid = org.patchbukkit.bridge.BridgeUtils.convertUuid(ev.getItemUuid());
+        var stack = org.patchbukkit.bootstrap.InventoryBridge.protoToNms(ev.getItem());
+        if (stack.isEmpty()) stack = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(new ItemStack(mat, Math.max(1, ev.getCount())));
+        net.minecraft.world.entity.item.ItemEntity nms;
+        // Paper's own copy when there is one: it carries the plugins' data (zItemStacker's stack size).
+        if (level.getEntity(uuid) instanceof net.minecraft.world.entity.item.ItemEntity copy && !copy.isRemoved()) {
+            nms = copy;
+            // Pumpkin merges and splits its own stack without telling the copy.
+            if (!net.minecraft.world.item.ItemStack.matches(nms.getItem(), stack)) nms.setItem(stack);
+        } else {
+            nms = new net.minecraft.world.entity.item.ItemEntity(level, ev.getItemX(), ev.getItemY(), ev.getItemZ(), stack);
+            nms.setId(ev.getItemEntityId());
+            nms.setUUID(uuid);
+            // After a restart the item has no copy here, but Pumpkin saved the plugins' data (the size of a stack).
+            org.patchbukkit.bootstrap.EntityBridge.loadBukkitValues(nms);
+            nms.setItem(stack);
+        }
         // shortcut: remaining is always 0 (Pumpkin fires before it knows how much fits); plugins that read it get 0.
-        return new org.bukkit.event.entity.EntityPickupItemEvent(picker, (org.bukkit.entity.Item) nms.getBukkitEntity(), 0);
+        return new PumpkinPickupEvent(picker, (org.bukkit.entity.Item) nms.getBukkitEntity(), stack.copy());
+    }
+
+    /** Remembers the stack Pumpkin sent, so a plugin that takes part of it ({@code setItemStack}) is noticed. */
+    private static final class PumpkinPickupEvent extends org.bukkit.event.entity.EntityPickupItemEvent {
+        private final net.minecraft.world.item.ItemStack sent;
+
+        private PumpkinPickupEvent(org.bukkit.entity.LivingEntity picker, org.bukkit.entity.Item item, net.minecraft.world.item.ItemStack sent) {
+            super(picker, item, 0);
+            this.sent = sent;
+        }
+
+        @Override
+        public @NotNull String getEventName() {
+            return "EntityPickupItemEvent";
+        }
+
+        /** The changed stack, or null when it is as sent or the item is gone. */
+        private net.minecraft.world.item.ItemStack changedStack() {
+            if (!(((org.bukkit.craftbukkit.entity.CraftEntity) getItem()).getHandle()
+                    instanceof net.minecraft.world.entity.item.ItemEntity nms) || nms.isRemoved()) return null;
+            return net.minecraft.world.item.ItemStack.matches(sent, nms.getItem()) ? null : nms.getItem();
+        }
     }
 
     /** Paper fires the deprecated PlayerPickupItemEvent first and carries its cancel into EntityPickupItemEvent. */
@@ -822,7 +867,9 @@ public class PatchBukkitEventFactory {
             }
             case PREPARE_ANVIL -> {
                 var ev = event.getPrepareAnvil();
-                yield createGenericBukkitEvent("org.bukkit.event.inventory.PrepareAnvilEvent", ev);
+                Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
+                if (player == null) yield null;
+                yield prepareAnvil(player, ev);
             }
             case PREPARE_GRINDSTONE -> {
                 var ev = event.getPrepareGrindstone();
@@ -1289,6 +1336,9 @@ public class PatchBukkitEventFactory {
                 var ev = event.getPlayerChangedWorld();
                 Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
                 if (player == null) yield null;
+                // Pumpkin's respawn packet is out; without packet interception nothing else releases them.
+                org.patchbukkit.network.VirtualChannelManager.getInstance()
+                    .getOrCreateChannel(player.getUniqueId()).releaseHeldOutbound();
                 World fromWorld = ev.hasFromWorldUuid() ? getWorld(ev.getFromWorldUuid().getValue()) : player.getWorld();
                 World toWorld = ev.hasToWorldUuid() ? getWorld(ev.getToWorldUuid().getValue()) : player.getWorld();
                 if (toWorld instanceof org.bukkit.craftbukkit.CraftWorld cw
@@ -1373,11 +1423,23 @@ public class PatchBukkitEventFactory {
             }
             case PLAYER_INTERACT_AT_ENTITY -> {
                 var ev = event.getPlayerInteractAtEntity();
-                yield createGenericBukkitEvent("org.bukkit.event.player.PlayerInteractAtEntityEvent", ev);
+                Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
+                if (player == null) yield null;
+                Entity target = org.patchbukkit.bootstrap.EntityBridge.getOrMirrorEntityById(ev.getEntityId());
+                if (target == null) yield null;
+                yield new org.bukkit.event.player.PlayerInteractAtEntityEvent(player, target,
+                    new org.bukkit.util.Vector(ev.getClickedX(), ev.getClickedY(), ev.getClickedZ()),
+                    ev.getHand() == 1 ? org.bukkit.inventory.EquipmentSlot.OFF_HAND : org.bukkit.inventory.EquipmentSlot.HAND);
             }
             case PLAYER_INTERACT_ENTITY -> {
                 var ev = event.getPlayerInteractEntity();
-                yield createGenericBukkitEvent("org.bukkit.event.player.PlayerInteractEntityEvent", ev);
+                // Attacks are damage events in Bukkit. A Java right-click (InteractAt) also comes as PLAYER_INTERACT_AT_ENTITY,
+                // which PlayerInteractEntityEvent listeners receive too, so firing here would run them twice.
+                if (!ev.getAction().endsWith("::Interact") && !ev.getAction().equals("Interact")) yield null;
+                Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
+                Entity target = player == null ? null : getEntityByUuid(ev.getTargetUuid().getValue());
+                if (target == null) yield null;
+                yield new org.bukkit.event.player.PlayerInteractEntityEvent(player, target, org.bukkit.inventory.EquipmentSlot.HAND);
             }
             case PLAYER_INTERACT -> {
                 var ev = event.getPlayerInteract();
@@ -1559,7 +1621,8 @@ public class PatchBukkitEventFactory {
                 var ev = event.getPlayerRespawn();
                 Player player = ev.hasPlayerUuid() ? getPlayer(ev.getPlayerUuid().getValue()) : null;
                 if (player == null) yield null;
-                Location respawnLoc = new Location(player.getWorld(), ev.getPosX(), ev.getPosY(), ev.getPosZ(), ev.getYaw(), ev.getPitch());
+                World respawnWorld = ev.hasRespawnedWorldUuid() ? getWorld(ev.getRespawnedWorldUuid().getValue()) : null;
+                Location respawnLoc = new Location(respawnWorld != null ? respawnWorld : player.getWorld(), ev.getPosX(), ev.getPosY(), ev.getPosZ(), ev.getYaw(), ev.getPitch());
                 yield new org.bukkit.event.player.PlayerRespawnEvent(
                     player,
                     respawnLoc,
@@ -1681,7 +1744,13 @@ public class PatchBukkitEventFactory {
             }
             case CREATURE_SPAWN -> {
                 var ev = event.getCreatureSpawn();
-                Entity ent = getEntity(ev.getEntityId());
+                // No Pumpkin world holds the creature yet, so a lookup by id gave plugins a stand-in pig.
+                Entity ent = ev.hasEntityUuid() && ev.hasWorldUuid()
+                    ? org.patchbukkit.bootstrap.EntityBridge.resolveOrMirrorEntity(
+                        org.patchbukkit.bridge.BridgeUtils.convertUuid(ev.getEntityUuid()), ev.getEntityId(), ev.getEntityType(),
+                        org.patchbukkit.bridge.BridgeUtils.convertUuid(ev.getWorldUuid()),
+                        ev.getPosX(), ev.getPosY(), ev.getPosZ(), 0f, 0f, "", false)
+                    : getEntity(ev.getEntityId());
                 if (ent instanceof org.bukkit.entity.LivingEntity le) {
                     org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason =
                         org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT;
@@ -1690,6 +1759,7 @@ public class PatchBukkitEventFactory {
                             reason = org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.valueOf(ev.getSpawnReason().toUpperCase());
                         }
                     } catch (Throwable ignored) {}
+                    ((org.bukkit.craftbukkit.entity.CraftEntity) le).getHandle().spawnReason = reason;
                     yield new org.bukkit.event.entity.CreatureSpawnEvent(le, reason);
                 }
                 yield createGenericBukkitEvent("org.bukkit.event.entity.CreatureSpawnEvent", ev);
@@ -2081,7 +2151,23 @@ public class PatchBukkitEventFactory {
             }
             case PROJECTILE_LAUNCH -> {
                 var ev = event.getProjectileLaunch();
-                yield createGenericBukkitEvent("org.bukkit.event.entity.ProjectileLaunchEvent", ev);
+                // Pumpkin fires this before it adds the projectile, so there is usually nothing to look up yet.
+                // shortcut: a stand-in at the shooter with a UUID of its own; data a plugin puts on it is lost.
+                Entity projectile = org.patchbukkit.bootstrap.EntityBridge.getOrMirrorEntityById(ev.getEntityId());
+                if (!(projectile instanceof org.bukkit.entity.Projectile)) {
+                    if (!(org.patchbukkit.bootstrap.EntityBridge.resolveEntityType(ev.getEntityType()).create(
+                        org.patchbukkit.bootstrap.HeadlessPaperServer.get().overworld(), net.minecraft.world.entity.EntitySpawnReason.LOAD)
+                            instanceof net.minecraft.world.entity.projectile.Projectile arrow)) yield null;
+                    arrow.setId(ev.getEntityId());
+                    if (org.patchbukkit.bootstrap.EntityBridge.getOrMirrorEntityById(ev.getShooterId())
+                            instanceof org.bukkit.craftbukkit.entity.CraftEntity shooter) {
+                        arrow.setOwner(shooter.getHandle());
+                        arrow.setLevel(shooter.getHandle().level());
+                        arrow.setPos(shooter.getHandle().getEyePosition());
+                    }
+                    projectile = arrow.getBukkitEntity();
+                }
+                yield new org.bukkit.event.entity.ProjectileLaunchEvent(projectile);
             }
             case SHEEP_DYE_WOOL -> {
                 var ev = event.getSheepDyeWool();
@@ -2157,6 +2243,42 @@ public class PatchBukkitEventFactory {
         }
     }
 
+    /**
+     * Mirrors Pumpkin's anvil into an AnvilMenu that stays open in Paper (so a plugin can read the anvil a tick later
+     * and see an AnvilInventory in InventoryCloseEvent). The slots are filled directly: going through setItem would
+     * run Paper's own createResult and fire a second PrepareAnvilEvent.
+     */
+    private static org.bukkit.event.inventory.PrepareAnvilEvent prepareAnvil(
+            Player player, patchbukkit.events.PrepareAnvilEvent ev) {
+        var handle = ((org.bukkit.craftbukkit.entity.CraftPlayer) player).getHandle();
+        net.minecraft.world.inventory.AnvilMenu menu;
+        if (handle.containerMenu instanceof net.minecraft.world.inventory.AnvilMenu open) {
+            menu = open;
+        } else {
+            menu = new net.minecraft.world.inventory.AnvilMenu(handle.nextContainerCounter(), handle.getInventory());
+            menu.checkReachable = false;
+            handle.containerMenu.transferTo(menu, (org.bukkit.craftbukkit.entity.CraftPlayer) player);
+            handle.containerMenu = menu;
+        }
+        var input = (net.minecraft.world.SimpleContainer) menu.getSlot(0).container;
+        input.getItems().set(0, org.patchbukkit.bootstrap.InventoryBridge.protoToNms(ev.getFirstItem()));
+        input.getItems().set(1, org.patchbukkit.bootstrap.InventoryBridge.protoToNms(ev.getSecondItem()));
+        var result = org.patchbukkit.bootstrap.InventoryBridge.protoToNms(ev.getResultItem());
+        menu.getSlot(2).container.setItem(0, result);
+        try {
+            var name = net.minecraft.world.inventory.AnvilMenu.class.getDeclaredField("itemName");
+            name.setAccessible(true);
+            name.set(menu, ev.getRenameText().isEmpty() ? null : ev.getRenameText());
+        } catch (ReflectiveOperationException ignored) {
+            // The rename text is cosmetic for listeners; the event still fires without it.
+        }
+        var view = (org.bukkit.inventory.view.AnvilView) menu.getBukkitView();
+        view.setRepairCost(ev.getRepairCost());
+        if (ev.getMaximumRepairCost() > 0) view.setMaximumRepairCost(ev.getMaximumRepairCost());
+        return new org.bukkit.event.inventory.PrepareAnvilEvent(
+                view, org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(result));
+    }
+
     @NotNull
     public static byte[] toFireEventResponse(@NotNull org.bukkit.event.Event event) {
         try {
@@ -2174,6 +2296,18 @@ public class PatchBukkitEventFactory {
             FireEventResponse.Builder resp = FireEventResponse.newBuilder().setCancelled(cancelled);
 
             switch (event) {
+                case PumpkinPickupEvent pickup -> {
+                    var left = pickup.changedStack();
+                    if (left != null) resp.setData(Event.newBuilder().setEntityPickupItem(
+                        patchbukkit.events.EntityPickupItemEvent.newBuilder()
+                            .setItem(org.patchbukkit.bootstrap.InventoryBridge.nmsToProto(left))));
+                }
+                case org.bukkit.event.inventory.PrepareAnvilEvent pae -> resp.setData(
+                    Event.newBuilder().setPrepareAnvil(
+                        patchbukkit.events.PrepareAnvilEvent.newBuilder()
+                            .setMaximumRepairCost(Math.max(1, pae.getView().getMaximumRepairCost()))
+                    )
+                );
                 case org.bukkit.event.block.BlockBreakEvent bbe -> resp.setData(
                     Event.newBuilder().setBlockBreak(
                         BlockBreakEvent.newBuilder()
@@ -2440,7 +2574,9 @@ public class PatchBukkitEventFactory {
                             .setNumPlayers(slpe.getNumPlayers())
                     )
                 );
-                case org.bukkit.event.entity.PlayerDeathEvent pde -> resp.setData(
+                case org.bukkit.event.entity.PlayerDeathEvent pde -> {
+                    dropPluginDeathDrops(pde);
+                    resp.setData(
                     Event.newBuilder().setPlayerDeath(
                         PlayerDeathEvent.newBuilder()
                             .setDroppedExp(pde.getDroppedExp())
@@ -2451,6 +2587,7 @@ public class PatchBukkitEventFactory {
                                 : "")
                     )
                 );
+                }
                 case org.bukkit.event.entity.EntityDeathEvent deathEvent -> resp.setData(
                     Event.newBuilder().setEntityDeath(
                         EntityDeathEvent.newBuilder()
@@ -3124,6 +3261,21 @@ public class PatchBukkitEventFactory {
             } catch (Throwable ignored) {
             }
             return new Object[0];
+        }
+    }
+
+    /** The event starts without drops (Pumpkin drops the player's own items), so what is in the list now was added by a
+     *  plugin: drop it where the player died. */
+    private static void dropPluginDeathDrops(org.bukkit.event.entity.PlayerDeathEvent pde) {
+        if (pde.isCancelled()) return;
+        org.bukkit.Location at = pde.getEntity().getLocation();
+        for (org.bukkit.inventory.ItemStack stack : pde.getDrops()) {
+            if (stack == null || stack.getType().isAir()) continue;
+            try {
+                at.getWorld().dropItemNaturally(at, stack);
+            } catch (Throwable t) {
+                LOGGER.log(java.util.logging.Level.WARNING, "Failed to drop a plugin's death drop", t);
+            }
         }
     }
 }

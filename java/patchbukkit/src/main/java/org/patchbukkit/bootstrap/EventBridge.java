@@ -204,6 +204,9 @@ public final class EventBridge {
 
     public static void dispatchPluginEvent(Event event) {
         if (event == null) return;
+        // Paper fires it inside a plugin's teleport, and Pumpkin's own follows when the player has arrived. Twice, it makes
+        // Multiverse-Inventories save the new world's inventory over the old world's.
+        if (event instanceof org.bukkit.event.player.PlayerChangedWorldEvent) return;
         for (org.bukkit.plugin.RegisteredListener listener : event.getHandlers().getRegisteredListeners()) {
             if (!listener.getPlugin().isEnabled()) {
                 continue;

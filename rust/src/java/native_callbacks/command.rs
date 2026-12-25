@@ -1,9 +1,7 @@
 use std::sync::{LazyLock, Mutex};
 
 use crate::{
-    commands::register_java_wit_command,
-    proto::patchbukkit::command::RegisterCommandRequest,
-    wit::{WitPermission, WitPermissionDefault},
+    commands::register_java_wit_command, proto::patchbukkit::command::RegisterCommandRequest,
 };
 
 static COMMAND_REGISTER_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -57,18 +55,8 @@ pub fn ffi_native_bridge_register_command_impl(request: RegisterCommandRequest) 
         }
     }
 
-    let clean_perm = cmd_name.trim_start_matches('/');
-    let permission = format!("patchbukkit:command.{clean_perm}");
-
-    if let Err(e) = plugin_context.register_permission(&WitPermission {
-        node: permission.clone(),
-        description: format!("Allows running command `{cmd_name}` from `{plugin_name}`"),
-        default: WitPermissionDefault::Allow,
-        children: Vec::new(),
-    }) {
-        tracing::debug!("Permission '{}' registration notice: {}", permission, e);
-    }
-
+    // No permission of our own: the command checks its Bukkit permission when it runs, and Pumpkin would ask Java for
+    // each of the thousands of commands every time it sends a player the command tree.
     {
         let _guard = COMMAND_REGISTER_LOCK.lock().unwrap();
         register_java_wit_command(
@@ -76,16 +64,15 @@ pub fn ffi_native_bridge_register_command_impl(request: RegisterCommandRequest) 
             primary_name.clone(),
             &alias_names,
             &description,
-            &permission,
+            "",
             command_tx,
         );
     }
 
     tracing::info!(
-        "Successfully registered command '{}' with aliases {:?} and permission '{}'",
+        "Successfully registered command '{}' with aliases {:?}",
         primary_name,
-        alias_names,
-        permission
+        alias_names
     );
 
     Some(())

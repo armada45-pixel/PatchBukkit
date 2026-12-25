@@ -330,10 +330,8 @@ pub fn ffi_native_bridge_register_event_impl(request: RegisterEventRequest) -> O
         "org.bukkit.event.player.PlayerBucketEmptyEvent" => [PlayerBucketEmpty],
         "org.bukkit.event.player.PlayerBucketFillEvent" => [PlayerBucketFill],
         "org.bukkit.event.player.PlayerBucketEntityEvent" => [PlayerBucketEntity],
-        "org.bukkit.event.player.PlayerChangedWorldEvent" => [
-            PlayerChangedWorld,
-            PlayerChangeWorld,
-        ],
+        // Not PlayerChangeWorld: it comes before the client's respawn packet, which wipes every entity a plugin sends then.
+        "org.bukkit.event.player.PlayerChangedWorldEvent" => [PlayerChangedWorld],
         "org.bukkit.event.player.PlayerChannelEvent" => [
             PlayerChannel,
             PlayerRegisterChannel,

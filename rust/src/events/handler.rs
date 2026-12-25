@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::java::native_callbacks::{find_entity, proto_item_to_wit, wit_item_to_proto};
 use crate::{
     java::native_callbacks::{
         fast_path::PACKET_INTERCEPTION_ENABLED,
@@ -12,6 +13,7 @@ use crate::{
     proto::patchbukkit::{
         common::Uuid,
         events::{Event, FireEventResponse, event::Data, *},
+        itemstack::ItemStack,
     },
     wit::{
         WitEvent, WitEventType, WitItemStack, WitPlayer, WitServer, WitTextComponent, WitWorld,
@@ -81,6 +83,25 @@ fn resolve_entity_uuid_in_world(world: &WitWorld, entity_id: i32) -> Option<Uuid
     world
         .get_entity_by_id(entity_id)
         .and_then(|e| proto_uuid(from_wit_uuid(e.get_uuid())))
+}
+
+/// What a plugin left of the item on the ground after it took a part itself.
+fn set_ground_item(item_uuid: Option<&Uuid>, stack: Option<&ItemStack>) {
+    let (Some(uuid), Some(stack)) = (item_uuid, stack) else {
+        return;
+    };
+    let Some(entity) = uuid::Uuid::parse_str(&uuid.value)
+        .ok()
+        .and_then(find_entity)
+    else {
+        return;
+    };
+    match proto_item_to_wit(Some(stack)) {
+        Some(item) => {
+            entity.set_item_stack(item);
+        }
+        None => entity.remove(),
+    }
 }
 
 fn resolve_entity_uuid(server: &WitServer, entity_id: i32) -> Option<Uuid> {
@@ -1447,13 +1468,24 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
             let Ok(mut data) = event.get_entity_pickup_item() else {
                 return;
             };
-            let proto_data = Data::EntityPickupItem(EntityPickupItemEvent {
+            let mut pickup = EntityPickupItemEvent {
                 entity_id: data.entity_id,
                 item_name: data.item_name.clone(),
                 count: u32::from(data.count),
-            });
-            if let Some(resp) = dispatch_event(proto_data, None) {
+                ..Default::default()
+            };
+            if let Ok(item) = event.get_picked_up_item() {
+                pickup.item_uuid = proto_uuid(from_wit_uuid(item.entity_uuid));
+                pickup.item_entity_id = item.entity_id;
+                (pickup.item_x, pickup.item_y, pickup.item_z) = item.position;
+                pickup.item = Some(wit_item_to_proto(Some(&item.stack)));
+            }
+            let item_uuid = pickup.item_uuid.clone();
+            if let Some(resp) = dispatch_event(Data::EntityPickupItem(pickup), None) {
                 data.cancelled |= resp.cancelled;
+                if let Some(Data::EntityPickupItem(reply)) = resp.data.and_then(|d| d.data) {
+                    set_ground_item(item_uuid.as_ref(), reply.item.as_ref());
+                }
             }
             if blocking {
                 let _ = event.set_entity_pickup_item(&data);
@@ -2458,12 +2490,26 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
             let Ok(data) = event.get_prepare_anvil() else {
                 return;
             };
+            let Ok((first, second, result)) = event.get_prepare_anvil_items() else {
+                return;
+            };
             let proto_data = Data::PrepareAnvil(PrepareAnvilEvent {
                 player_uuid: wit_player_proto_uuid(&data.player),
                 rename_text: data.rename_text.clone(),
                 repair_cost: data.repair_cost,
+                first_item: Some(wit_item_to_proto(Some(&first))),
+                second_item: Some(wit_item_to_proto(Some(&second))),
+                result_item: Some(wit_item_to_proto(Some(&result))),
+                maximum_repair_cost: 0,
             });
-            let _ = dispatch_event(proto_data, Some(&data.player));
+            let reply = dispatch_event(proto_data, Some(&data.player));
+            if blocking
+                && let Some(Data::PrepareAnvil(ev)) =
+                    reply.and_then(|r| r.data).and_then(|d| d.data)
+                && ev.maximum_repair_cost > 0
+            {
+                let _ = event.set_prepare_anvil_maximum_cost(ev.maximum_repair_cost);
+            }
         }
         WitEventType::PrepareGrindstone => {
             let Ok(data) = event.get_prepare_grindstone() else {
@@ -3299,6 +3345,10 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
                 pos_z: data.position.2,
                 world_uuid: wit_world_proto_uuid(&data.target_world),
                 spawn_reason: data.spawn_reason.clone(),
+                entity_uuid: event
+                    .get_creature_spawn_uuid()
+                    .ok()
+                    .and_then(|uuid| proto_uuid(from_wit_uuid(uuid))),
             });
             if let Some(resp) = dispatch_event(proto_data, data.player.as_ref()) {
                 data.cancelled |= resp.cancelled;
@@ -3744,6 +3794,7 @@ pub fn handle_wit_event(event_id: u32, server: &WitServer, event: &WitEvent) {
             let proto_data = Data::ProjectileLaunch(ProjectileLaunchEvent {
                 entity_id: data.entity_id,
                 shooter_id: data.shooter_id.unwrap_or(-1),
+                entity_type: event.get_projectile_launch_type().unwrap_or_default(),
             });
             if let Some(resp) = dispatch_event(proto_data, None) {
                 data.cancelled |= resp.cancelled;

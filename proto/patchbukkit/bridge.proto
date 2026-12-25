@@ -168,6 +168,7 @@ service NativeBridge {
   rpc SetEntityAbsorption(patchbukkit.entity.SetEntityAbsorptionRequest) returns (google.protobuf.Empty);
   rpc GetEntityMetadata(patchbukkit.common.UUID) returns (patchbukkit.entity.EntityMetadataResponse);
   rpc SetEntityMetadata(patchbukkit.entity.SetEntityMetadataRequest) returns (google.protobuf.Empty);
+  rpc GetEntityBukkitValues(patchbukkit.common.UUID) returns (patchbukkit.entity.EntityBukkitValues);
   rpc ModifyScoreboardTag(patchbukkit.entity.ModifyScoreboardTagRequest) returns (google.protobuf.Empty);
   rpc GetEntityPassengers(patchbukkit.common.UUID) returns (patchbukkit.entity.EntityPassengersResponse);
   rpc ModifyEntityPassenger(patchbukkit.entity.ModifyEntityPassengerRequest) returns (google.protobuf.Empty);

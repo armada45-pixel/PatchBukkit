@@ -1,4 +1,7 @@
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, PoisonError, RwLock},
+};
 
 use crate::{
     java::native_callbacks::{
@@ -32,29 +35,51 @@ use crate::{
     },
 };
 
-pub(crate) fn find_world(world_uuid_proto: Option<&ProtoUuid>) -> Option<WitWorld> {
-    let ctx = CALLBACK_CONTEXT.get()?;
-    let target = world_uuid_proto.and_then(|p| uuid::Uuid::parse_str(&p.value).ok());
-    let mut fallback = None;
-    for world in ctx.server.get_all_worlds() {
-        if let Some(target_uuid) = target
-            && from_wit_uuid(world.get_uuid()) == target_uuid
-        {
-            return Some(world);
-        }
-        if fallback.is_none() {
-            fallback = Some(world);
-        }
-    }
-    fallback
+/// Worlds by Bukkit id. Listing Pumpkin's worlds makes and drops a host handle for each one, and plugins look a world
+/// up for every single block they read.
+/// shortcut: only an unload through Bukkit empties it; hook `WorldUnload` when something else unloads worlds.
+static WORLDS: LazyLock<RwLock<HashMap<uuid::Uuid, Arc<WitWorld>>>> = LazyLock::new(RwLock::default);
+
+/// Forgets the cached worlds. A cached handle keeps its world alive, so call this around unloading one.
+pub(crate) fn forget_worlds() {
+    let old = std::mem::take(&mut *WORLDS.write().unwrap_or_else(PoisonError::into_inner));
+    drop(old); // host calls, so not under the lock
 }
 
-pub(crate) fn find_world_exact(world_uuid: uuid::Uuid) -> Option<WitWorld> {
+pub(crate) fn find_world(world_uuid_proto: Option<&ProtoUuid>) -> Option<Arc<WitWorld>> {
+    let target = world_uuid_proto.and_then(|p| uuid::Uuid::parse_str(&p.value).ok());
+    target.and_then(find_world_exact).or_else(first_world)
+}
+
+/// Like [`find_world_exact`] with a handle of its own, for host functions that take the world over (teleports).
+pub(crate) fn find_world_owned(world_uuid: uuid::Uuid) -> Option<WitWorld> {
     let ctx = CALLBACK_CONTEXT.get()?;
     ctx.server
         .get_all_worlds()
         .into_iter()
         .find(|w| from_wit_uuid(w.get_uuid()) == world_uuid)
+}
+
+pub(crate) fn first_world() -> Option<Arc<WitWorld>> {
+    let ctx = CALLBACK_CONTEXT.get()?;
+    ctx.server.get_all_worlds().into_iter().next().map(Arc::new)
+}
+
+pub(crate) fn find_world_exact(world_uuid: uuid::Uuid) -> Option<Arc<WitWorld>> {
+    let cached = WORLDS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&world_uuid)
+        .cloned();
+    if cached.is_some() {
+        return cached;
+    }
+    let world = find_world_owned(world_uuid).map(Arc::new)?;
+    WORLDS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(world_uuid, world.clone());
+    Some(world)
 }
 
 fn ensure_chunk_loaded(world: &WitWorld, x: i32, z: i32) {
@@ -532,7 +557,8 @@ pub fn ffi_native_bridge_get_world_entities_impl(
     request: GetWorldEntitiesRequest,
 ) -> Option<GetWorldEntitiesResponse> {
     let ctx = CALLBACK_CONTEXT.get()?;
-    let world = find_world(request.world_uuid.as_ref())?;
+    let requested = uuid::Uuid::parse_str(&request.world_uuid?.value).ok()?;
+    let world = find_world_exact(requested)?;
     let world_uuid = from_wit_uuid(world.get_uuid());
 
     let mut entities = Vec::new();

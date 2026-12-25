@@ -3,6 +3,7 @@ syntax = "proto3";
 package patchbukkit.entity;
 
 import "patchbukkit/common/types.proto";
+import "patchbukkit/itemstack.proto";
 
 option java_multiple_files = true;
 option java_package = "patchbukkit.entity";
@@ -382,6 +383,26 @@ message SetEntityMetadataRequest {
   optional bool gliding = 16;
   optional float yaw = 17;
   optional float pitch = 18;
+  optional bool persistent = 19;
+  // Growth age of an ageable mob, below 0 is a baby.
+  optional int32 age = 20;
+  optional TextDisplayState text_display = 21;
+  // The entity's Bukkit persistent data as an NBT compound (Java format, named root).
+  optional bytes bukkit_values = 22;
+}
+
+message TextDisplayState {
+  string text_json = 1;
+  // Display.Billboard ordinal: FIXED, VERTICAL, HORIZONTAL, CENTER
+  int32 billboard = 2;
+  // 0 keeps Pumpkin's default
+  float view_range = 3;
+}
+
+message EntityBukkitValues {
+  bytes nbt = 1;
+  // What a dropped item holds; unset for other entities.
+  patchbukkit.itemstack.ItemStack item_stack = 2;
 }
 
 message ModifyScoreboardTagRequest {

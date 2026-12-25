@@ -1,4 +1,7 @@
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
 
 use crate::{
     java::native_callbacks::{CALLBACK_CONTEXT, utils::with_player_uuid},
@@ -26,20 +29,9 @@ type PacketUpcallFn = unsafe extern "C" fn(
 
 type HeartbeatUpcallFn = unsafe extern "C" fn();
 
-fn find_world_by_pair(world_msb: i64, world_lsb: i64) -> Option<WitWorld> {
-    let ctx = CALLBACK_CONTEXT.get()?;
+fn find_world_by_pair(world_msb: i64, world_lsb: i64) -> Option<Arc<WitWorld>> {
     let target = uuid::Uuid::from_u64_pair(world_msb as u64, world_lsb as u64);
-    let worlds = ctx.server.get_all_worlds();
-    let mut fallback = None;
-    for world in worlds {
-        if from_wit_uuid(world.get_uuid()) == target {
-            return Some(world);
-        }
-        if fallback.is_none() {
-            fallback = Some(world);
-        }
-    }
-    fallback
+    super::world::find_world_exact(target).or_else(super::world::first_world)
 }
 
 /// Whether `PacketReceivedEvent` and `PacketSentEvent` have been registered with Pumpkin.

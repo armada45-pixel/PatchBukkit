@@ -351,7 +351,8 @@ public final class NativeFastPathFfi {
             float yaw = (float) seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 6);
             float pitch = (float) seg.getAtIndex(ValueLayout.JAVA_DOUBLE, 7);
             // Moving the entity off the main thread fails Paper's thread check; readLiveLocation covers async readers.
-            if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) handle.setPosRaw(x, y, z);
+            // While Paper takes the entity out of a level, a listener can ask where it is; Paper refuses to move it then.
+            if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread() && !handle.moonrise$isUpdatingSectionStatus()) handle.setPosRaw(x, y, z);
             handle.setYRot(yaw);
             handle.setXRot(pitch);
             handle.setDeltaMovement(vx, vy, vz);

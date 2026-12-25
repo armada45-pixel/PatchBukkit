@@ -432,7 +432,9 @@ pub fn ffi_native_bridge_unload_world_impl(
     request: UnloadWorldRequest,
 ) -> Option<UnloadWorldResponse> {
     let ctx = CALLBACK_CONTEXT.get()?;
+    super::world::forget_worlds();
     let success = ctx.server.unload_world(&request.world_name).is_ok();
+    super::world::forget_worlds(); // another thread may have looked it up meanwhile
     Some(UnloadWorldResponse { success })
 }
 

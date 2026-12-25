@@ -4,14 +4,16 @@ use std::sync::{LazyLock, Mutex};
 use crate::{
     java::native_callbacks::{
         CALLBACK_CONTEXT,
+        itemstack::wit_item_to_proto,
+        nbt::{bytes_to_tree, tree_to_bytes},
         utils::{NativeBridgeWriteGuard, with_player, with_player_uuid},
-        world::find_world_exact,
+        world::find_world_owned,
     },
     proto::patchbukkit::{
         common::{Location, Uuid, Vec3, World as ProtoWorld},
         entity::{
             AddPotionEffectRequest, AttributeModifierProto, DamageEntityRequest,
-            EntityHealthResponse, EntityInfoResponse, EntityMetadataResponse,
+            EntityBukkitValues, EntityHealthResponse, EntityInfoResponse, EntityMetadataResponse,
             EntityPassengersResponse, EntityVelocityResponse, GetCooldownRequest,
             GetCooldownResponse, GetEntityAttributeRequest, GetEntityAttributeResponse,
             GetEntityIdResponse, GetEntityInfoRequest, GetEntityUuidRequest, GetEntityUuidResponse,
@@ -41,6 +43,7 @@ use crate::{
         WitStatusEffectInstance, WitStatusEffectType, WitTextComponent, attribute_from_name,
         entity_type_to_name, from_wit_uuid, gamemode_from_i32, gamemode_to_i32,
         parse_block_state_id, perm_level_to_i32, sound_category_from_name, status_effect_from_name,
+        pumpkin::plugin::display::{BillboardMode, TextDisplayEntity},
         status_effect_to_name, to_wit_uuid,
     },
 };
@@ -50,7 +53,7 @@ type CompassTargets = HashMap<uuid::Uuid, (f64, f64, f64)>;
 static PLAYER_COMPASS_TARGETS: LazyLock<Mutex<CompassTargets>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn find_entity(target_uuid: uuid::Uuid) -> Option<WitEntity> {
+pub(crate) fn find_entity(target_uuid: uuid::Uuid) -> Option<WitEntity> {
     if let Some(entity) = with_player_uuid(target_uuid, |p| p.as_entity()) {
         return Some(entity);
     }
@@ -306,6 +309,10 @@ pub fn ffi_native_bridge_damage_entity_impl(request: DamageEntityRequest) -> Opt
     let raw_amount = (request.amount as f32).max(0.0);
 
     if let Some(()) = with_player(request.uuid.as_ref(), |player| {
+        // Creative, spectator and plugin-made invulnerability: like Paper, no damage.
+        if player.get_abilities().invulnerable {
+            return;
+        }
         let mut remaining = raw_amount;
         let abs = player.get_absorption();
         if abs > 0.0 && remaining > 0.0 {
@@ -430,7 +437,7 @@ pub fn ffi_native_bridge_teleport_entity_impl(request: TeleportEntityRequest) ->
     if let Some(()) = with_player(request.uuid.as_ref(), |player| {
         let _guard = NativeBridgeWriteGuard::enter();
         let target_world = requested_world_uuid
-            .and_then(find_world_exact)
+            .and_then(find_world_owned)
             .unwrap_or_else(|| player.get_world());
         player.teleport((pos.x, pos.y, pos.z), Some(yaw), Some(pitch), target_world);
     }) {
@@ -440,7 +447,7 @@ pub fn ffi_native_bridge_teleport_entity_impl(request: TeleportEntityRequest) ->
     let uuid = uuid::Uuid::parse_str(&request.uuid.as_ref()?.value).ok()?;
     let entity = find_entity(uuid)?;
     let target_world = requested_world_uuid
-        .and_then(find_world_exact)
+        .and_then(find_world_owned)
         .unwrap_or_else(|| entity.get_world());
     let _guard = NativeBridgeWriteGuard::enter();
     entity.teleport_with_rotation((pos.x, pos.y, pos.z), yaw, pitch, target_world);
@@ -501,9 +508,15 @@ pub fn ffi_native_bridge_set_op_impl(request: SetOpRequest) -> Option<()> {
     let op_mgr = ctx.server.get_op_manager();
 
     let mut player_name = String::new();
+    let mut unchanged = op_mgr.is_op(wit_uuid) == is_op;
     with_player(request.uuid.as_ref(), |player| {
         player_name = player.get_name();
+        unchanged &= (perm_level_to_i32(player.get_permission_level()) > 0) == is_op;
     });
+    // Like CraftPlayer.setOp: AuthMe sets op on every join and login, and a change resends the command tree.
+    if unchanged {
+        return Some(());
+    }
 
     if is_op {
         op_mgr.op_player(&player_name, wit_uuid, op_lvl, false);
@@ -768,7 +781,7 @@ pub fn ffi_native_bridge_set_respawn_point_impl(request: SetRespawnPointRequest)
             .world_uuid
             .as_ref()
             .and_then(|u| uuid::Uuid::parse_str(&u.value).ok())
-            .and_then(find_world_exact)
+            .and_then(find_world_owned)
             .unwrap_or_else(|| player.get_world());
         player.set_respawn_location_full(
             world,
@@ -1138,6 +1151,27 @@ pub fn ffi_native_bridge_set_entity_absorption_impl(
     Some(())
 }
 
+/// Where Bukkit persistent data sits in a Pumpkin entity's custom data.
+const BUKKIT_VALUES: &str = "BukkitValues";
+
+pub fn ffi_native_bridge_get_entity_bukkit_values_impl(
+    request: Uuid,
+) -> Option<EntityBukkitValues> {
+    let entity = find_entity(uuid::Uuid::parse_str(&request.value).ok()?)?;
+    // An entity from a Paper world has its values directly in the custom data.
+    let tree = entity
+        .get_custom_data_compound(BUKKIT_VALUES)
+        .or_else(|| entity.get_custom_data_compound(""));
+    Some(EntityBukkitValues {
+        nbt: tree
+            .and_then(|tree| tree_to_bytes(&tree))
+            .unwrap_or_default(),
+        item_stack: entity
+            .get_item_stack()
+            .map(|stack| wit_item_to_proto(Some(&stack))),
+    })
+}
+
 pub fn ffi_native_bridge_get_entity_metadata_impl(request: Uuid) -> Option<EntityMetadataResponse> {
     let target_uuid = uuid::Uuid::parse_str(&request.value).ok()?;
     let entity = find_entity(target_uuid)?;
@@ -1198,6 +1232,34 @@ pub fn ffi_native_bridge_set_entity_metadata_impl(request: SetEntityMetadataRequ
     }
     if let Some(no_gravity) = request.no_gravity {
         entity.set_has_gravity(!no_gravity);
+    }
+    if let Some(age) = request.age
+        && let Some(living) = entity.as_living()
+    {
+        living.set_age(age);
+    }
+    if let Some(state) = &request.text_display
+        && let Some(text) = TextDisplayEntity::from_entity(&entity)
+    {
+        if let Ok(component) = WitTextComponent::from_json(&state.text_json) {
+            text.set_text(component);
+        }
+        let display = text.get_display();
+        display.set_billboard(match state.billboard {
+            1 => BillboardMode::Vertical,
+            2 => BillboardMode::Horizontal,
+            3 => BillboardMode::Center,
+            _ => BillboardMode::Fixed,
+        });
+        if state.view_range > 0.0 {
+            display.set_view_range(state.view_range);
+        }
+    }
+    if let Some(nbt) = &request.bukkit_values {
+        entity.set_custom_data_compound(BUKKIT_VALUES, bytes_to_tree(nbt).as_ref());
+    }
+    if let Some(persistent) = request.persistent {
+        entity.set_persistent(persistent);
     }
     if let Some(invulnerable) = request.invulnerable {
         entity.set_invulnerable(invulnerable);

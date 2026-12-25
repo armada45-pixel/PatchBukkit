@@ -249,6 +249,7 @@ public final class HeadlessPaperServer {
                 SERVER.server.disablePlugins();
             }
             SchedulerBridge.stopFallbackTicker();
+            SchedulerBridge.stopStallWatch();
             org.patchbukkit.network.VirtualChannelManager.getInstance().shutdown();
             return true;
         } catch (Throwable t) {
@@ -344,6 +345,7 @@ public final class HeadlessPaperServer {
         PluginInitializerManager.load(options);
         Bootstrap.bootStrap();
         Bootstrap.validate();
+        EntityBridge.separateEntityIds();
 
         DedicatedServerSettings settings = new DedicatedServerSettings(options);
         settings.forceSave();

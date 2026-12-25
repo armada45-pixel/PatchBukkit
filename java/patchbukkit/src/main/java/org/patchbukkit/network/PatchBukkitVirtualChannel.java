@@ -32,7 +32,9 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
     private int compressionThreshold = 256;
     private boolean encrypted = false;
     private volatile boolean suppressOutboundBridge = false;
-    /** Packets plugins sent before the player joined, null when nothing is held. Guarded by {@code this}. */
+    // Per thread: EmbeddedChannel runs handlers on the writing thread, and Paper's main thread may write meanwhile.
+    private final ThreadLocal<Boolean> forwardingFromPumpkin = ThreadLocal.withInitial(() -> false);
+    /** Packets plugins sent before the player joined or while it changes world, null when nothing is held. Guarded by {@code this}. */
     private java.util.List<byte[]> heldUntilJoin;
     private long heldSince;
     private int pipelineDepth = 0;
@@ -205,6 +207,11 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
         return pipeline().get("decoder") instanceof net.minecraft.network.PacketDecoder;
     }
 
+    /** Set while a packet Pumpkin sent runs through this pipeline. */
+    public void setForwardingFromPumpkin(boolean forwarding) {
+        forwardingFromPumpkin.set(forwarding);
+    }
+
     /**
      * Pumpkin fires the login event, which makes the player visible to plugins, before it sends the login packet. A
      * plugin packet that arrives first is a protocol error for the client and the proxy, so keep them until the join.
@@ -212,6 +219,10 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
     public synchronized void holdOutboundUntilJoin() {
         heldUntilJoin = new java.util.ArrayList<>();
         heldSince = System.nanoTime();
+    }
+
+    synchronized void holdOutboundForWorldChange() {
+        if (heldUntilJoin == null) holdOutboundUntilJoin();
     }
 
     public synchronized void releaseHeldOutbound() {
@@ -228,6 +239,17 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
         if (held != null) {
             for (byte[] packet : held) sendToPumpkin(io.netty.buffer.Unpooled.wrappedBuffer(packet));
         }
+    }
+
+    private synchronized boolean isHolding() {
+        return heldUntilJoin != null;
+    }
+
+    private static boolean isWeather(net.minecraft.network.protocol.game.ClientboundGameEventPacket.Type event) {
+        return event == net.minecraft.network.protocol.game.ClientboundGameEventPacket.START_RAINING
+            || event == net.minecraft.network.protocol.game.ClientboundGameEventPacket.STOP_RAINING
+            || event == net.minecraft.network.protocol.game.ClientboundGameEventPacket.RAIN_LEVEL_CHANGE
+            || event == net.minecraft.network.protocol.game.ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE;
     }
 
     synchronized int heldOutboundCount() {
@@ -281,7 +303,7 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
                         int readable = buf.readableBytes();
                         if (readable > 0 && !suppressOutboundBridge) {
                             synchronized (PatchBukkitVirtualChannel.this) {
-                                if (heldUntilJoin != null) {
+                                if (heldUntilJoin != null && !forwardingFromPumpkin.get()) {
                                     byte[] bytes = new byte[readable];
                                     buf.getBytes(buf.readerIndex(), bytes);
                                     heldUntilJoin.add(bytes);
@@ -358,11 +380,26 @@ public class PatchBukkitVirtualChannel extends EmbeddedChannel {
                     promise.setSuccess();
                     return;
                 }
+                // Pumpkin owns teleports and sends its own position packet for a bridged one. Paper's makes the client
+                // confirm an id Pumpkin never issued, or the same id twice, and Pumpkin kicks it.
+                if (msg instanceof net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket && !forwardingFromPumpkin.get()) {
+                    promise.setSuccess();
+                    return;
+                }
                 // Pumpkin sends its own respawn packet when it moves the player. Paper's would go out first, and the old
                 // world's chunks Pumpkin still sends until then do not fit the new world's height on the client.
                 // Paper sends it while the player is still in the old level; a same-level one (skin refresh) passes.
-                if (msg instanceof net.minecraft.network.protocol.game.ClientboundRespawnPacket respawn && !suppressOutboundBridge
+                if (msg instanceof net.minecraft.network.protocol.game.ClientboundRespawnPacket respawn && !forwardingFromPumpkin.get()
                     && VirtualChannelManager.getInstance().isInOtherLevel(playerUuid, respawn.commonPlayerSpawnInfo().dimension())) {
+                    // What plugins send for the new world (NPCs) must follow Pumpkin's packet, which clears the client's entities.
+                    holdOutboundForWorldChange();
+                    promise.setSuccess();
+                    return;
+                }
+                // Paper sends its own (always clear) weather in a world change; held back, it would end the rain Pumpkin just sent.
+                // shortcut: a plugin's setPlayerWeather during the login is dropped too, hold those apart if a plugin needs it.
+                if (msg instanceof net.minecraft.network.protocol.game.ClientboundGameEventPacket event && !forwardingFromPumpkin.get()
+                    && isHolding() && isWeather(event.getEvent())) {
                     promise.setSuccess();
                     return;
                 }

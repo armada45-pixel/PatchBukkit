@@ -103,6 +103,29 @@ pub fn register_java_wit_command(
     context.register_command(cmd, permission);
 }
 
+/// The command literal as typed: the last word before the arguments (`execute run cg tool` runs `cg`).
+fn typed_label<'a>(input: &'a str, args: &str) -> Option<&'a str> {
+    let head = input.trim_end().strip_suffix(args.trim_end())?.trim_end();
+    head.rsplit(' ').next().filter(|label| !label.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typed_label;
+
+    #[test]
+    fn typed_label_is_the_word_before_the_arguments() {
+        assert_eq!(typed_label("cg tool", "tool"), Some("cg"));
+        assert_eq!(typed_label("/set glass", "glass"), Some("/set"));
+        assert_eq!(
+            typed_label("execute run ap help me ", "help me "),
+            Some("ap")
+        );
+        assert_eq!(typed_label("/pos1", ""), Some("/pos1"));
+        assert_eq!(typed_label("", ""), None);
+    }
+}
+
 pub fn handle_wit_command(
     command_id: u32,
     sender: &WitCommandSender,
@@ -119,15 +142,20 @@ pub fn handle_wit_command(
         (entry.cmd_name.clone(), entry.command_tx.clone())
     };
 
-    // The command line always gets a leading `/` prefix. The Java side strips exactly one, so
-    // commands whose name itself starts with `/` (WorldEdit's `//wand`) keep theirs.
     let extra = match args.get_value(ARG_ANY) {
         WitArg::Simple(s) | WitArg::Msg(s) if !s.is_empty() => Some(s),
         _ => None,
     };
-    let full_command = match extra {
-        Some(msg) => format!("/{cmd_name} {msg}"),
-        None => format!("/{cmd_name}"),
+    // Forward the literal that was typed, not `cmd_name`: a command is registered as `name` plus a `/name` alias, and
+    // WorldEdit's `//pos1` must reach Paper as `/pos1` (it ignores `pos1`). The Java side strips exactly one slash.
+    let input = match args.get_value("") {
+        WitArg::Simple(line) => line,
+        _ => String::new(),
+    };
+    let label = typed_label(&input, extra.as_deref().unwrap_or_default()).unwrap_or(&cmd_name);
+    let full_command = match &extra {
+        Some(msg) => format!("/{label} {msg}"),
+        None => format!("/{label}"),
     };
 
     let command_sender = SimpleCommandSender::from_wit(sender);

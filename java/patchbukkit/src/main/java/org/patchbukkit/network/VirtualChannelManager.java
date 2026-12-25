@@ -69,7 +69,7 @@ public final class VirtualChannelManager {
         net.minecraft.server.level.ServerPlayer existing = serverPlayers.get(uuid);
         if (existing != null) {
             if (entityId > 0 && existing.getId() != entityId) {
-                existing.setId(entityId);
+                org.patchbukkit.bootstrap.EntityBridge.changeId(existing, entityId);
                 PatchBukkitVirtualChannel ch = channels.get(uuid);
                 if (ch != null && org.patchbukkit.bootstrap.HeadlessPaperServer.isBooted()) {
                     ch.setSuppressOutboundBridge(true);
@@ -885,11 +885,18 @@ public final class VirtualChannelManager {
                                 || packet instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket) {
                             CHUNK_FLOW_IDS.add(packetId);
                         }
-                        // The login packet itself must not wait behind what it holds back.
+                        // The login or respawn packet itself must not wait behind what it holds back.
                         java.util.List<byte[]> held =
                                 packet instanceof net.minecraft.network.protocol.game.ClientboundLoginPacket
+                                        || packet instanceof net.minecraft.network.protocol.game.ClientboundRespawnPacket
                                         ? channel.takeHeldOutbound() : null;
-                        io.netty.channel.ChannelFuture writeFuture = channel.writeAndFlush(packet);
+                        io.netty.channel.ChannelFuture writeFuture;
+                        channel.setForwardingFromPumpkin(true);
+                        try {
+                            writeFuture = channel.writeAndFlush(packet);
+                        } finally {
+                            channel.setForwardingFromPumpkin(false);
+                        }
                         channel.sendHeld(held);
                         if (writeFuture.cause() != null) {
                             LOGGER.log(Level.WARNING, "[VirtualChannelManager] Outbound write failed for 0x" + Integer.toHexString(packetId), writeFuture.cause());
@@ -929,7 +936,12 @@ public final class VirtualChannelManager {
                 }
             }
 
-            channel.writeAndFlush(buffer);
+            channel.setForwardingFromPumpkin(true);
+            try {
+                channel.writeAndFlush(buffer);
+            } finally {
+                channel.setForwardingFromPumpkin(false);
+            }
             long n = OUTBOUND_COUNT.incrementAndGet();
             if (packetId == 0x49 || packetId == 73) {
                 LOGGER.warning("[VirtualChannelManager] OUTBOUND 0x49 FELL BACK TO RAW BYTEBUF!");

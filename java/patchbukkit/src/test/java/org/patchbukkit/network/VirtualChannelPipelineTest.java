@@ -95,6 +95,15 @@ public class VirtualChannelPipelineTest {
         assertEquals(0, channel.heldOutboundCount());
         sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(2));
         assertEquals(0, channel.heldOutboundCount(), "after the join packets go out at once");
+
+        // A world change holds plugin packets again, but never Pumpkin's own
+        channel.holdOutboundForWorldChange();
+        channel.setForwardingFromPumpkin(true);
+        sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(3));
+        channel.setForwardingFromPumpkin(false);
+        assertEquals(0, channel.heldOutboundCount(), "Pumpkin's packets must not wait for the plugin's");
+        sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(4));
+        assertEquals(1, channel.heldOutboundCount(), "an NPC sent before the respawn packet is wiped by the client");
         VirtualChannelManager.getInstance().removePlayer(uuid);
     }
 

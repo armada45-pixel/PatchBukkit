@@ -1279,8 +1279,16 @@ public final class WorldBridge {
         return fallback;
     }
 
+    /**
+     * Pumpkin has one spawn, the overworld's, for all worlds. Every other world keeps its own in Paper: Multiverse sets
+     * each world's spawn at startup, and the End's would become the main one.
+     */
+    private static boolean hasOwnSpawn(CraftWorld world) {
+        return world.getHandle().dimension() != net.minecraft.world.level.Level.OVERWORLD;
+    }
+
     public static Location getSpawnLocationFromPumpkin(CraftWorld world, Location fallback) {
-        if (world == null || !NativeFastPathFfi.isInitialized() || SYNCING.get()) return fallback;
+        if (world == null || hasOwnSpawn(world) || !NativeFastPathFfi.isInitialized() || SYNCING.get()) return fallback;
         SYNCING.set(true);
         try {
             GetWorldInfoResponse res = NativeBridgeFfi.getWorldInfo(
@@ -1336,7 +1344,7 @@ public final class WorldBridge {
     }
 
     public static void pushWorldSpawnToPumpkin(CraftWorld world, int x, int y, int z, float angle) {
-        if (world == null || !NativeFastPathFfi.isInitialized() || SYNCING.get()) return;
+        if (world == null || hasOwnSpawn(world) || !NativeFastPathFfi.isInitialized() || SYNCING.get()) return;
         SYNCING.set(true);
         try {
             NativeBridgeFfi.setWorldSpawn(
@@ -1878,7 +1886,10 @@ public final class WorldBridge {
             if (res != null && res.getExists() && !res.getNbt().isEmpty()) {
                 try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(res.getNbt().toByteArray()))) {
                     CompoundTag tag = NbtIo.read(dis);
-                    BlockEntity be = BlockEntity.loadStatic(pos, state, tag, level.registryAccess());
+                    // Pumpkin still sends types Paper no longer has (minecraft:bed): loadStatic would log an error each time
+                    var type = net.minecraft.resources.Identifier.tryParse(tag.getStringOr("id", ""));
+                    boolean known = type != null && net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.containsKey(type);
+                    BlockEntity be = known ? BlockEntity.loadStatic(pos, state, tag, level.registryAccess()) : null;
                     if (be != null) {
                         be.setLevel(level);
                         return be;

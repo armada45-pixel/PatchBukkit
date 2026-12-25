@@ -435,8 +435,10 @@ public final class ServerBridge {
         }
     }
 
-    public static UUID pushCreateWorldToPumpkin(WorldCreator creator) {
+    /** Pumpkin opens the world from Paper's folder {@code <level>/dimensions/<namespace>/<key>}, where its map is. */
+    public static UUID pushCreateWorldToPumpkin(CraftServer server, WorldCreator creator) {
         if (creator == null || !NativeFastPathFfi.isInitialized() || SYNCING.get()) return null;
+        if (server.getWorld(creator.name()) != null) return null; // Paper returns the loaded one
         SYNCING.set(true);
         try {
             String dim = switch (creator.environment()) {
@@ -446,7 +448,7 @@ public final class ServerBridge {
             };
             CreateWorldResponse res = NativeBridgeFfi.createWorld(
                 CreateWorldRequest.newBuilder()
-                    .setName(creator.name())
+                    .setName("dimensions/" + creator.key().getNamespace() + "/" + creator.key().getKey())
                     .setDimension(dim)
                     .setSeed(creator.seed())
                     .build()
@@ -454,7 +456,9 @@ public final class ServerBridge {
             if (res != null && res.getSuccess() && res.hasWorldUuid()) {
                 return BridgeUtils.convertUuid(res.getWorldUuid());
             }
-        } catch (Throwable ignored) {
+            LOGGER.warning("[PatchBukkit] Pumpkin did not load world '" + creator.name() + "'");
+        } catch (Throwable t) {
+            LOGGER.log(Level.WARNING, "[PatchBukkit] Could not load world '" + creator.name() + "' in Pumpkin", t);
         } finally {
             SYNCING.set(false);
         }
@@ -485,7 +489,7 @@ public final class ServerBridge {
             NativeBridgeFfi.unloadWorld(
                 UnloadWorldRequest.newBuilder()
                     .setWorldUuid(BridgeUtils.convertUuid(world.getUID()))
-                    .setWorldName(world.getName())
+                    .setWorldName(world.getKey().getKey()) // the folder name, see pushCreateWorldToPumpkin
                     .setSave(save)
                     .build()
             );
@@ -942,8 +946,8 @@ public final class ServerBridge {
 
     public static final class OnCreateWorldAdvice {
         @Advice.OnMethodEnter
-        public static UUID onEnter(@Advice.Argument(0) WorldCreator creator) {
-            return ServerBridge.pushCreateWorldToPumpkin(creator);
+        public static UUID onEnter(@Advice.This CraftServer server, @Advice.Argument(0) WorldCreator creator) {
+            return ServerBridge.pushCreateWorldToPumpkin(server, creator);
         }
 
         @Advice.OnMethodExit

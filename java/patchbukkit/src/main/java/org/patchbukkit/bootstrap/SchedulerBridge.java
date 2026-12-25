@@ -70,6 +70,8 @@ public final class SchedulerBridge {
      * heartbeats run exclusively and deterministically on the worker thread.
      */
     public static void onServerTick() {
+        lastTickNanos = System.nanoTime();
+        startStallWatch();
         if (fallbackTicker != null) {
             synchronized (SchedulerBridge.class) {
                 if (fallbackTicker != null) {
@@ -79,6 +81,45 @@ public final class SchedulerBridge {
             }
         }
         heartbeat();
+    }
+
+    private static final long STALL_NANOS = 3_000_000_000L;
+    private static volatile long lastTickNanos;
+    private static Thread stallWatch;
+
+    /** Pumpkin only reports a slow tick after it ended: this logs where the Java threads are while it is stuck. */
+    private static synchronized void startStallWatch() {
+        if (stallWatch != null) return;
+        stallWatch = new Thread(() -> {
+            long reported = 0;
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                long last = lastTickNanos;
+                if (last == reported || System.nanoTime() - last < STALL_NANOS) continue;
+                reported = last;
+                StringBuilder out = new StringBuilder("[PatchBukkit] No server tick for 3 s. Threads inside PatchBukkit:");
+                Thread.getAllStackTraces().forEach((thread, stack) -> {
+                    if (thread == Thread.currentThread()
+                        || java.util.Arrays.stream(stack).noneMatch(f -> f.getClassName().contains("patchbukkit"))) return;
+                    out.append("\n  \"").append(thread.getName()).append("\" ").append(thread.getState());
+                    for (StackTraceElement frame : stack) out.append("\n    at ").append(frame);
+                });
+                LOGGER.warning(out.toString());
+            }
+        }, "PatchBukkit-StallWatch");
+        stallWatch.setDaemon(true);
+        stallWatch.start();
+    }
+
+    public static synchronized void stopStallWatch() {
+        if (stallWatch != null) {
+            stallWatch.interrupt();
+            stallWatch = null;
+        }
     }
 
     /**
@@ -138,6 +179,7 @@ public final class SchedulerBridge {
                         LOGGER.log(Level.FINE, "Server runAllTasks failed", t);
                     }
                 }
+                EntityBridge.sweepCopies(server.getAllLevels());
                 CraftServer craftServer = server.server;
                 if (craftServer.getScheduler() instanceof CraftScheduler scheduler) {
                     scheduler.mainThreadHeartbeat();
